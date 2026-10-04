@@ -103,6 +103,7 @@ public class YamlReader
 
 	/// @brief Read the next event.
 	/// @return The event, or the read's error.
+	[Inline]
 	public Result<YamlEvent, YamlParseError> Next()
 	{
 		if (!mStreaming)
@@ -153,6 +154,17 @@ public class YamlReader
 
 	/// The config the reader was last reset with.
 	internal YamlReadConfig Config => mStreaming ? mStream.[Friend]mConfig : mBytes.[Friend]mConfig;
+
+	/// The current event's value, anchor, tag, scalar style, flag (flow, explicit marker) and offset at
+	/// once (the document's builder).
+	[Inline]
+	internal void Describe(out StringView value, out StringView anchor, out StringView tag, out YamlScalarStyle style, out bool flag, out int offset)
+	{
+		if (mStreaming)
+			mStream.Describe(out value, out anchor, out tag, out style, out flag, out offset);
+		else
+			mBytes.Describe(out value, out anchor, out tag, out style, out flag, out offset);
+	}
 
 	/// An error at `offset` of the current event, located as the reader's own errors are.
 	internal YamlParseError MakeError(YamlErrorKind kind, StringView message, int offset, int length = 1)

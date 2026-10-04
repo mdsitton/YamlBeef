@@ -3,7 +3,7 @@
 # without -march=native (generic x86-64, like Beef's Release builds); the C and C++ libraries are
 # compiled from the pinned sources in deps/ straight into each harness (no install step left behind but
 # the binary). Pass harness names to build only those:
-#   maxrss libyaml libfyaml ryml yaml-cpp glaze rust go java cs python js perl lua zig
+#   maxrss libyaml libfyaml ryml yaml-cpp glaze rust go java cs python js perl lua zig beef
 set -euo pipefail
 C="$(cd "$(dirname "$0")" && pwd)"
 D="$C/deps"
@@ -159,6 +159,17 @@ if want lua; then
 	rm -rf "$C/lua/rocks/lua"
 	mkdir -p "$C/lua/rocks/lua"
 	cp -r "$D/lyaml/lib/lyaml" "$C/lua/rocks/lua/"
+fi
+# ---- Beef ----
+if want beef; then
+	step "beef (YamlBeef, this repository)"
+	# beefbuild exits 0 on a compile error ("ERROR-SOFT"): its output is checked instead
+	out=$(cd "$C/beef" && beefbuild -config=Release 2>&1)
+	if grep -q 'ERROR' <<< "$out"; then
+		grep -A3 'ERROR' <<< "$out"
+		exit 1
+	fi
+	cp "$C/beef/build/Release_Linux64/YamlBeefBench/YamlBeefBench" "$B/beef-yamlbench"
 fi
 # ---- Zig ----
 if want zig; then

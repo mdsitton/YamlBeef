@@ -42,17 +42,32 @@ extension YamlReaderCore<TCursor>
 	Result<void, YamlFailure> ScanPlain(bool flow, int minIndent, bool singleLine)
 	{
 		int start = mPos;
-		int valueStart = mText.Length;
+		// The value is a view of the input while it is one line; a fold copies it into mText
+		int valueStart = -1;
+		uint8 stops = flow ? YamlChar.Plain | YamlChar.Flow : YamlChar.Plain;
 		while (true)
 		{
 			int p = mPos;
 			int contentEnd = p;
-			while (Avail(p))
+			while (true)
 			{
+				// A run of ordinary characters
+				int runStart = p;
+				while (p < mEnd && (YamlChar.sClass[(uint8)mData[p]] & stops) == 0)
+					p++;
+				if (p > runStart)
+					contentEnd = p;
+				if (!Avail(p))
+					break;
 				char8 c = mData[p];
 				if (IsBlank(c))
 				{
+					// Blanks are content only before more content; ` #` starts a comment
 					p++;
+					while (Avail(p) && IsBlank(mData[p]))
+						p++;
+					if (Avail(p) && mData[p] == '#')
+						break;
 					continue;
 				}
 				if (IsBreak(c))
@@ -61,18 +76,18 @@ extension YamlReaderCore<TCursor>
 				{
 					if (ColonEndsPlain(p + 1, flow))
 						break;
+					p++;
 				}
 				else if (c == '#')
-				{
-					if (p > mPos && IsBlank(mData[p - 1]))
-						break;
-				}
+					p++;
 				else if (flow && IsFlowIndicator(c))
 					break;
-				p += Try!(CheckChar(p, false));
+				else
+					p += Try!(CheckChar(p, false));
 				contentEnd = p;
 			}
-			mText.Append(mData + mPos, contentEnd - mPos);
+			if (valueStart >= 0)
+				mText.Append(mData + mPos, contentEnd - mPos);
 			mPos = contentEnd;
 			if (singleLine || !Avail(p) || !IsBreak(mData[p]))
 				break;
@@ -98,19 +113,31 @@ extension YamlReaderCore<TCursor>
 					breaks++;
 					continue;
 				}
-				if (spaces < minIndent || c == '#')
+				if (spaces < minIndent || c == '#' || (q == lineStart && (IsDocumentMarker(lineStart) || IsBom(lineStart))) ||
+					(c == ':' && ColonEndsPlain(q + 1, flow)) || (flow && IsFlowIndicator(c)))
+				{
+					// Not a continuation: in block context the next content line is what SkipToContent will
+					// look for after this break (a comment line it skips: not that)
+					if (!flow && c != '#')
+					{
+						mPeekFrom = p;
+						mPeekLineStart = lineStart;
+						mPeekContent = q;
+						mPeekIndent = spaces;
+						mPeekTab = q - lineStart != spaces;
+					}
 					break;
-				if (q == lineStart && (IsDocumentMarker(lineStart) || IsBom(lineStart)))
-					break;
-				if (c == ':' && ColonEndsPlain(q + 1, flow))
-					break;
-				if (flow && IsFlowIndicator(c))
-					break;
+				}
 				contentStart = q;
 				break;
 			}
 			if (contentStart < 0)
 				break;
+			if (valueStart < 0)
+			{
+				valueStart = mText.Length;
+				mText.Append(mData + start, mPos - start);
+			}
 			if (breaks == 0)
 				mText.Append(' ');
 			else
@@ -118,7 +145,10 @@ extension YamlReaderCore<TCursor>
 			mPos = contentStart;
 			mLineStart = lineStart;
 		}
-		EmitScalar(.Plain, valueStart, start);
+		if (valueStart < 0)
+			EmitScalarView(.Plain, start, mPos, start);
+		else
+			EmitScalar(.Plain, valueStart, start);
 		return .Ok;
 	}
 
@@ -165,11 +195,43 @@ extension YamlReaderCore<TCursor>
 	{
 		int start = mPos;
 		mPos++;
-		int valueStart = mText.Length;
-		// mText's length without the raw blanks at its end: what a line break keeps
-		int kept = valueStart;
+		// Without escapes or line breaks the value is a view of the input
 		while (true)
 		{
+			while (mPos < mEnd && (YamlChar.sClass[(uint8)mData[mPos]] & YamlChar.Double) == 0)
+				mPos++;
+			if (!Avail(mPos))
+				return .Err(Fail(.UnexpectedEndOfInput, "The double-quoted scalar is not closed", start));
+			char8 c = mData[mPos];
+			if (c == '"')
+			{
+				EmitScalarView(.DoubleQuoted, start + 1, mPos, start);
+				mPos++;
+				return .Ok;
+			}
+			if (c == '\\' || IsBreak(c))
+				break;
+			if (IsBlank(c))
+				mPos++;
+			else
+				mPos += Try!(CheckChar(mPos, true));
+		}
+		int valueStart = mText.Length;
+		mText.Append(mData + start + 1, mPos - start - 1);
+		// mText's length without the raw blanks at its end: what a line break keeps
+		int kept = valueStart + mText.Length - valueStart;
+		while (kept > valueStart && IsBlank(mText[kept - 1]))
+			kept--;
+		while (true)
+		{
+			int runStart = mPos;
+			while (mPos < mEnd && (YamlChar.sClass[(uint8)mData[mPos]] & YamlChar.Double) == 0)
+				mPos++;
+			if (mPos > runStart)
+			{
+				mText.Append(mData + runStart, mPos - runStart);
+				kept = mText.Length;
+			}
 			if (!Avail(mPos))
 				return .Err(Fail(.UnexpectedEndOfInput, "The double-quoted scalar is not closed", start));
 			char8 c = mData[mPos];
@@ -220,10 +282,44 @@ extension YamlReaderCore<TCursor>
 	{
 		int start = mPos;
 		mPos++;
-		int valueStart = mText.Length;
-		int kept = valueStart;
+		// Without `''` or line breaks the value is a view of the input
 		while (true)
 		{
+			while (mPos < mEnd && (YamlChar.sClass[(uint8)mData[mPos]] & YamlChar.Single) == 0)
+				mPos++;
+			if (!Avail(mPos))
+				return .Err(Fail(.UnexpectedEndOfInput, "The single-quoted scalar is not closed", start));
+			char8 c = mData[mPos];
+			if (c == '\'')
+			{
+				if (Avail(mPos + 1) && mData[mPos + 1] == '\'')
+					break;
+				EmitScalarView(.SingleQuoted, start + 1, mPos, start);
+				mPos++;
+				return .Ok;
+			}
+			if (IsBreak(c))
+				break;
+			if (IsBlank(c))
+				mPos++;
+			else
+				mPos += Try!(CheckChar(mPos, true));
+		}
+		int valueStart = mText.Length;
+		mText.Append(mData + start + 1, mPos - start - 1);
+		int kept = mText.Length;
+		while (kept > valueStart && IsBlank(mText[kept - 1]))
+			kept--;
+		while (true)
+		{
+			int runStart = mPos;
+			while (mPos < mEnd && (YamlChar.sClass[(uint8)mData[mPos]] & YamlChar.Single) == 0)
+				mPos++;
+			if (mPos > runStart)
+			{
+				mText.Append(mData + runStart, mPos - runStart);
+				kept = mText.Length;
+			}
 			if (!Avail(mPos))
 				return .Err(Fail(.UnexpectedEndOfInput, "The single-quoted scalar is not closed", start));
 			char8 c = mData[mPos];
@@ -457,8 +553,14 @@ extension YamlReaderCore<TCursor>
 			leadingBreak = false;
 			leadingBlank = trailingBlank;
 			int lineStart = mPos;
-			while (Avail(mPos) && !IsBreak(mData[mPos]))
+			while (true)
+			{
+				while (mPos < mEnd && (YamlChar.sClass[(uint8)mData[mPos]] & YamlChar.Line) == 0)
+					mPos++;
+				if (!Avail(mPos) || IsBreak(mData[mPos]))
+					break;
 				mPos += Try!(CheckChar(mPos, false));
+			}
 			mText.Append(mData + lineStart, mPos - lineStart);
 			if (!Avail(mPos))
 			{

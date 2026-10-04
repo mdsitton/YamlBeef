@@ -133,53 +133,83 @@ internal static class YamlResolver
 		if (text.IsEmpty)
 			return schema == .Json ? .Of(.String) : .Of(.Null);
 		YamlResolution result;
-		// Every non-string form starts with one of these (a cheap first test for the common strings)
+		// Numbers start with a digit, a sign or `.`; nulls and booleans are at most five characters
+		// starting with one of these letters (a cheap first test for the common strings)
 		char8 c = text[0];
-		if (!(c.IsDigit || c == '-' || c == '+' || c == '.' || c == '~' || c == 'n' || c == 'N' || c == 't' || c == 'T' ||
-			c == 'f' || c == 'F' || c == 'y' || c == 'Y' || c == 'o' || c == 'O'))
+		if (c.IsDigit || c == '-' || c == '+' || c == '.')
+		{
+			if (TryInt(text, schema, out result) || TryFloat(text, schema, out result))
+				return result;
 			return .Of(.String);
-		if (TryNull(text, schema, out result) || TryBool(text, schema, out result) || TryInt(text, schema, out result) ||
-			TryFloat(text, schema, out result))
-			return result;
+		}
+		if (text.Length <= 5 && (c == '~' || c == 'n' || c == 'N' || c == 't' || c == 'T' || c == 'f' || c == 'F' || c == 'y' ||
+			c == 'Y' || c == 'o' || c == 'O'))
+		{
+			if (TryNull(text, schema, out result) || TryBool(text, schema, out result))
+				return result;
+		}
 		return .Of(.String);
 	}
 
 	public static bool TryNull(StringView text, YamlSchema schema, out YamlResolution result)
 	{
 		result = .Of(.Null);
-		if (schema == .Json)
-			return text == "null";
-		return text.IsEmpty || text == "~" || text == "null" || text == "Null" || text == "NULL";
+		switch (text.Length)
+		{
+		case 0: return schema != .Json;
+		case 1: return text[0] == '~' && schema != .Json;
+		case 4:
+			if (text == "null")
+				return true;
+			return schema != .Json && (text == "Null" || text == "NULL");
+		default: return false;
+		}
 	}
 
+	/// The value of a boolean word: `true` and `false` in every schema but Failsafe, their capitalized
+	/// and upper-case forms but under JSON, and YAML 1.1's yes/no/on/off/y/n words in the same three
+	/// cases. Tested by length first (most strings are not booleans).
 	public static bool TryBool(StringView text, YamlSchema schema, out YamlResolution result)
 	{
 		result = .Of(.Bool);
-		bool value;
-		switch (text)
+		int value = -1;
+		bool core = false;
+		switch (text.Length)
 		{
-		case "true": value = true;
-		case "false": value = false;
-		case "True", "TRUE":
-			if (schema == .Json)
-				return false;
-			value = true;
-		case "False", "FALSE":
-			if (schema == .Json)
-				return false;
-			value = false;
-		case "y", "Y", "yes", "Yes", "YES", "on", "On", "ON":
-			if (schema != .Yaml11)
-				return false;
-			value = true;
-		case "n", "N", "no", "No", "NO", "off", "Off", "OFF":
-			if (schema != .Yaml11)
-				return false;
-			value = false;
+		case 1:
+			switch (text[0])
+			{
+			case 'y', 'Y': value = 1;
+			case 'n', 'N': value = 0;
+			default:
+			}
+		case 2:
+			if (text == "on" || text == "On" || text == "ON")
+				value = 1;
+			else if (text == "no" || text == "No" || text == "NO")
+				value = 0;
+		case 3:
+			if (text == "yes" || text == "Yes" || text == "YES")
+				value = 1;
+			else if (text == "off" || text == "Off" || text == "OFF")
+				value = 0;
+		case 4:
+			core = true;
+			if (text == "true")
+				value = 1;
+			else if (schema != .Json && (text == "True" || text == "TRUE"))
+				value = 1;
+		case 5:
+			core = true;
+			if (text == "false")
+				value = 0;
+			else if (schema != .Json && (text == "False" || text == "FALSE"))
+				value = 0;
 		default:
-			return false;
 		}
-		result.mBits = value ? 1 : 0;
+		if (value < 0 || (!core && schema != .Yaml11))
+			return false;
+		result.mBits = (uint64)value;
 		return true;
 	}
 

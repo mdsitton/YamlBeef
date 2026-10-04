@@ -1,0 +1,10 @@
+FileVersion = 1
+
+# YamlBeef's harness for the comparison benchmark, built Release by ../build.sh beef. YamlBeef is this
+# repository; it brings FormatCore by Git (pinned in this workspace's lock file).
+[Workspace]
+StartupProject = "YamlBeefBench"
+
+[Projects]
+YamlBeefBench = {Path = "."}
+YamlBeef = {Path = "../../.."}

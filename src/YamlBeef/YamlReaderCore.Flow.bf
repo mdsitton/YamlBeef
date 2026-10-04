@@ -124,6 +124,29 @@ extension YamlReaderCore<TCursor>
 			Push(.FlowPairValue, indent);
 			return .Ok;
 		}
+		if (c == '"' || c == '\'' || IsPlainFirst(mPos, true))
+		{
+			// A scalar entry (the common case) is read once: when `:` follows it on its line, it was the
+			// key of a single-pair mapping, whose start goes before it in the queue
+			int index = mQueue.Count;
+			int keyStart = mPos;
+			int lineStart = mLineStart;
+			bool quoted = c == '"' || c == '\'';
+			if (c == '"')
+				Try!(ScanDoubleQuoted(indent));
+			else if (c == '\'')
+				Try!(ScanSingleQuoted(indent));
+			else
+				Try!(ScanPlain(true, indent, false));
+			mLastJsonLike = quoted;
+			if (mLineStart == lineStart && KeyColonFollows(keyStart, true, quoted))
+			{
+				Try!(InsertMappingStart(index, true, keyStart));
+				Push(.FlowPairEnd, indent);
+				Push(.FlowPairValue, indent);
+			}
+			return .Ok;
+		}
 		if (LookaheadKey(mPos, true) == .Key)
 		{
 			Try!(EmitStart(.MappingStart, true, mPos));

@@ -1,0 +1,9 @@
+FileVersion = 1
+
+[Project]
+Name = "YamlBeefBench"
+StartupObject = "YamlBeefBench.Program"
+
+[Dependencies]
+corlib = "*"
+YamlBeef = "*"

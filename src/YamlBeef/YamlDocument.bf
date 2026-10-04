@@ -173,7 +173,7 @@ internal struct YamlKeyValue : IHashable, IEquatable<YamlKeyValue>
 /// The keys of one open mapping while a document is built: a scan for few keys, an index for many.
 internal class YamlKeySet
 {
-	public GrowList<(YamlKeyValue key, uint32 node)> mKeys ~ delete _;
+	public GrowList<(YamlKeyValue key, uint32 node, int hash)> mKeys ~ delete _;
 	public Dictionary<YamlKeyValue, int> mIndex ~ delete _;
 	/// FirstWins: a duplicate key whose entry is dropped once its value is read, and that value.
 	public uint32 mDropKey;
@@ -192,22 +192,22 @@ internal class YamlKeySet
 		mDropValue = 0;
 	}
 
-	/// The position of `key` among the keys, or -1.
-	public int IndexOf(YamlKeyValue key)
+	/// The position of `key` (whose hash is `hash`) among the keys, or -1.
+	public int IndexOf(YamlKeyValue key, int hash)
 	{
 		if (mIndex != null)
 			return mIndex.TryGetValue(key, let index) ? index : -1;
 		for (int i < mKeys.Count)
 		{
-			if (mKeys[i].key == key)
+			if (mKeys[i].hash == hash && mKeys[i].key == key)
 				return i;
 		}
 		return -1;
 	}
 
-	public void Add(YamlKeyValue key, uint32 node)
+	public void Add(YamlKeyValue key, uint32 node, int hash)
 	{
-		mKeys.Add((key, node));
+		mKeys.Add((key, node, hash));
 		if (mIndex != null)
 			mIndex[key] = mKeys.Count - 1;
 		else if (mKeys.Count > 16)
@@ -216,6 +216,42 @@ internal class YamlKeySet
 			for (int i < mKeys.Count)
 				mIndex[mKeys[i].key] = i;
 		}
+	}
+}
+
+/// What a document needs only while it is read: the anchors, the open collections and the open
+/// mappings' key sets. A YamlStream keeps one for all its documents.
+internal class YamlComposer
+{
+	public Dictionary<uint32, uint32> mAnchors ~ delete _;
+	public GrowList<uint32> mOpen ~ delete _;
+	/// The key sets of the open mappings, by nesting of mappings (reused).
+	public List<YamlKeySet> mKeySets ~ DeleteContainerAndItems!(_);
+	public int mOpenMappings;
+	public YamlDuplicateKeys mDuplicates;
+
+	public this()
+	{
+		mAnchors = new .();
+		mOpen = new .();
+		mKeySets = new .();
+	}
+
+	/// A document starts.
+	public void Start(YamlDuplicateKeys duplicates)
+	{
+		mDuplicates = duplicates;
+		mAnchors.Clear();
+		mOpen.Clear();
+		mOpenMappings = 0;
+	}
+
+	/// A mapping opens: its key set.
+	public void OpenMapping()
+	{
+		if (mOpenMappings == mKeySets.Count)
+			mKeySets.Add(new .());
+		mKeySets[mOpenMappings++].Clear();
 	}
 }
 
@@ -235,7 +271,8 @@ public class YamlDocument
 	internal GrowList<YamlNodeRecord> mNodes ~ delete _;
 	/// Scalar text.
 	internal TextArena mText ~ delete _;
-	/// Tags and anchor names.
+	/// Tags and anchor names (created by the first one: most documents have none). Read through a
+	/// nonzero ID only.
 	internal InternTable mNames ~ delete _;
 	internal uint32 mRoot;
 	internal YamlSchema mSchema;
@@ -244,34 +281,44 @@ public class YamlDocument
 	internal int32 mVersionMajor;
 	internal int32 mVersionMinor;
 	internal int mMaxAliasExpansion;
+	/// The copy of the input the document was read from (owned by it, or by its YamlStream): scalar
+	/// values that needed no decoding are views into it rather than copies. Empty for streams.
+	internal char8* mSourceStart;
+	internal char8* mSourceEnd;
 
-	// Building
-	Dictionary<uint32, uint32> mAnchors ~ delete _;
-	GrowList<uint32> mOpen ~ delete _;
-	/// The key sets of the open mappings, by nesting of mappings (reused).
-	List<YamlKeySet> mKeySets ~ DeleteContainerAndItems!(_);
-	int mOpenMappings;
-	YamlDuplicateKeys mDuplicates;
+	/// The build state while the document is read (the reader's YamlComposer).
+	YamlComposer mBuild;
 
 	/// @brief An empty document.
 	public this()
 	{
 		mNodes = new .();
 		mText = new .();
-		mNames = new .();
-		mAnchors = new .();
-		mOpen = new .();
-		mKeySets = new .();
 		Clear();
+	}
+
+	/// The name table, created by the first name.
+	InternTable Names
+	{
+		[Inline]
+		get => mNames ?? (mNames = new .());
 	}
 
 	/// @brief Remove every node.
 	public void Clear()
 	{
+		mText.Reset();
+		mSourceStart = null;
+		mSourceEnd = null;
+		ClearNodes();
+	}
+
+	/// Removes the nodes but keeps the text (the source copy a read is about to use).
+	void ClearNodes()
+	{
 		mNodes.Clear();
 		mNodes.AddDefault();
-		mText.Reset();
-		mNames.Clear();
+		mNames?.Clear();
 		mRoot = 0;
 		mSchema = .Core;
 		mExplicitStart = false;
@@ -307,7 +354,12 @@ public class YamlDocument
 	/// @return .Ok, or the first error.
 	public Result<void, YamlParseError> Read(StringView input, YamlReadConfig config = .())
 	{
-		let reader = scope YamlReader(input, config);
+		// One copy of the whole input, read in place: values that need no decoding stay views of it
+		Clear();
+		StringView source = mText.Copy(input);
+		mSourceStart = source.Ptr;
+		mSourceEnd = source.Ptr + source.Length;
+		let reader = scope YamlReader(source, config);
 		return ReadOnly(reader);
 	}
 
@@ -317,6 +369,7 @@ public class YamlDocument
 	/// @return .Ok, or the first error.
 	public Result<void, YamlParseError> Read(Stream stream, YamlReadConfig config = .())
 	{
+		Clear();
 		let reader = scope YamlReader();
 		reader.Reset(stream, config);
 		return ReadOnly(reader);
@@ -344,9 +397,13 @@ public class YamlDocument
 
 	Result<void, YamlParseError> ReadOnly(YamlReader reader)
 	{
-		Clear();
-		Try!(reader.Next());
-		if (!Try!(ReadNext(reader)))
+		if (reader.Next() case .Err(let startError))
+		{
+			Clear();
+			return .Err(startError);
+		}
+		let composer = scope YamlComposer();
+		if (!Try!(ReadNext(reader, composer)))
 			return .Ok;
 		if (Try!(reader.Next()) != .StreamEnd)
 		{
@@ -359,9 +416,11 @@ public class YamlDocument
 
 	/// Reads the next document of `reader` (after StreamStart or a document). @return False at the end
 	/// of the stream.
-	internal Result<bool, YamlParseError> ReadNext(YamlReader reader)
+	internal Result<bool, YamlParseError> ReadNext(YamlReader reader, YamlComposer composer)
 	{
-		Clear();
+		ClearNodes();
+		mBuild = composer;
+		defer { mBuild = null; }
 		switch (Compose(reader))
 		{
 		case .Ok(let read):
@@ -384,11 +443,8 @@ public class YamlDocument
 		mSchema = config.Schema;
 		if (mSchema == .Core && config.Yaml11Directive && mVersionMajor == 1 && mVersionMinor == 1)
 			mSchema = .Yaml11;
-		mDuplicates = config.DuplicateKeys;
 		mMaxAliasExpansion = config.MaxAliasExpansion;
-		mAnchors.Clear();
-		mOpen.Clear();
-		mOpenMappings = 0;
+		mBuild.Start(config.DuplicateKeys);
 		while (true)
 		{
 			let event = Try!(reader.Next());
@@ -399,28 +455,22 @@ public class YamlDocument
 				return true;
 			case .MappingStart, .SequenceStart:
 				uint32 id = AddNode(reader, event == .MappingStart ? .Mapping : .Sequence);
-				if (reader.CollectionStyle == .Flow)
-					mNodes[id].mFlags |= .Flow;
 				Try!(Attach(reader, id));
-				mOpen.Add(id);
+				mBuild.mOpen.Add(id);
 				if (event == .MappingStart)
-				{
-					if (mOpenMappings == mKeySets.Count)
-						mKeySets.Add(new .());
-					mKeySets[mOpenMappings++].Clear();
-				}
+					mBuild.OpenMapping();
 			case .MappingEnd, .SequenceEnd:
-				uint32 id = mOpen.PopBack();
+				uint32 id = mBuild.mOpen.PopBack();
 				if (event == .MappingEnd)
-					mOpenMappings--;
+					mBuild.mOpenMappings--;
 				Completed(id);
 			case .Scalar:
 				uint32 id = AddNode(reader, .Scalar);
 				Try!(Attach(reader, id));
 				Completed(id);
 			case .Alias:
-				uint32 nameId = mNames.Intern(reader.Value);
-				if (!mAnchors.TryGetValue(nameId, let target))
+				uint32 nameId = Names.Intern(reader.Value);
+				if (!mBuild.mAnchors.TryGetValue(nameId, let target))
 					return .Err(reader.MakeError(.UndefinedAlias, scope $"The alias *{reader.Value} refers to no anchor before it in this document", reader.Offset, 1 + reader.Value.Length));
 				uint32 id = AddNode(reader, .Alias);
 				mNodes[id].mAnchor = nameId;
@@ -439,23 +489,26 @@ public class YamlDocument
 		uint32 id = (uint32)mNodes.Count;
 		ref YamlNodeRecord record = ref mNodes.AddDefault();
 		record.mKind = kind;
-		record.mOffset = reader.Offset;
+		reader.Describe(var text, let anchor, let tag, let style, let flag, out record.mOffset);
 		if (kind == .Scalar)
 		{
-			StringView text = mText.Copy(reader.Value);
+			if (text.Ptr < mSourceStart || text.Ptr >= mSourceEnd)
+				text = mText.Copy(text);
 			record.mText = text.Ptr;
 			record.mLength = (int32)text.Length;
-			record.mStyle = reader.ScalarStyle;
+			record.mStyle = style;
 		}
+		else if (flag)
+			record.mFlags |= .Flow;
 		if (kind != .Alias)
 		{
-			if (!reader.Tag.IsEmpty)
-				record.mTag = mNames.Intern(reader.Tag);
-			if (!reader.Anchor.IsEmpty)
+			if (!tag.IsEmpty)
+				record.mTag = Names.Intern(tag);
+			if (!anchor.IsEmpty)
 			{
-				record.mAnchor = mNames.Intern(reader.Anchor);
+				record.mAnchor = Names.Intern(anchor);
 				// The most recent node with the name: aliases inside it (a cycle) refer to it too
-				mAnchors[record.mAnchor] = id;
+				mBuild.mAnchors[record.mAnchor] = id;
 			}
 		}
 		return id;
@@ -465,17 +518,17 @@ public class YamlDocument
 	/// the earlier keys.
 	Result<void, YamlParseError> Attach(YamlReader reader, uint32 id)
 	{
-		if (mOpen.IsEmpty)
+		if (mBuild.mOpen.IsEmpty)
 		{
 			mRoot = id;
 			return .Ok;
 		}
-		uint32 parent = mOpen.Back;
+		uint32 parent = mBuild.mOpen.Back;
 		YamlTree.LinkLastFresh(mNodes.Ptr, parent, id);
 		ref YamlNodeRecord parentRecord = ref mNodes[parent];
-		if (parentRecord.mKind != .Mapping || mDuplicates == .KeepAll)
+		if (parentRecord.mKind != .Mapping || mBuild.mDuplicates == .KeepAll)
 			return .Ok;
-		let keys = mKeySets[mOpenMappings - 1];
+		let keys = mBuild.mKeySets[mBuild.mOpenMappings - 1];
 		if ((parentRecord.mCount & 1) == 0)
 		{
 			// A value
@@ -488,13 +541,14 @@ public class YamlDocument
 		if (record.mKind == .Mapping || record.mKind == .Sequence)
 			return .Ok;
 		YamlKeyValue key = KeyValue(id);
-		int index = keys.IndexOf(key);
+		int hash = key.GetHashCode();
+		int index = keys.IndexOf(key, hash);
 		if (index < 0)
 		{
-			keys.Add(key, id);
+			keys.Add(key, id, hash);
 			return .Ok;
 		}
-		switch (mDuplicates)
+		switch (mBuild.mDuplicates)
 		{
 		case .Error:
 			let text = scope String();
@@ -519,10 +573,10 @@ public class YamlDocument
 	/// A node is complete: FirstWins drops a duplicate's entry once its value is.
 	void Completed(uint32 id)
 	{
-		if (mOpenMappings == 0 || mOpen.IsEmpty)
+		if (mBuild.mOpenMappings == 0 || mBuild.mOpen.IsEmpty)
 			return;
-		let keys = mKeySets[mOpenMappings - 1];
-		if (keys.mDropValue == id && mNodes[id].mParent == mOpen.Back)
+		let keys = mBuild.mKeySets[mBuild.mOpenMappings - 1];
+		if (keys.mDropValue == id && mNodes[id].mParent == mBuild.mOpen.Back)
 		{
 			YamlTree.RemoveSubtree(mNodes.Ptr, keys.mDropKey);
 			YamlTree.RemoveSubtree(mNodes.Ptr, id);
@@ -651,11 +705,20 @@ public class YamlDocument
 public class YamlStream
 {
 	List<YamlDocument> mDocuments ~ DeleteContainerAndItems!(_);
+	/// Documents of an earlier read, cleared, for the next (a stream read again keeps its memory).
+	List<YamlDocument> mSpare ~ DeleteContainerAndItems!(_);
+	YamlComposer mComposer ~ delete _;
+	/// The copy of the input the documents were read from (their undecoded values are views into it).
+	TextArena mSource ~ delete _;
+	StringView mSourceText;
 
 	/// @brief An empty stream.
 	public this()
 	{
 		mDocuments = new .();
+		mSpare = new .();
+		mComposer = new .();
+		mSource = new .();
 	}
 
 	/// @brief The documents.
@@ -670,7 +733,14 @@ public class YamlStream
 	/// @brief Remove every document.
 	public void Clear()
 	{
-		ClearAndDeleteItems!(mDocuments);
+		for (let document in mDocuments)
+		{
+			document.Clear();
+			mSpare.Add(document);
+		}
+		mDocuments.Clear();
+		mSource.Reset();
+		mSourceText = default;
 	}
 
 	/// @brief Read every document of `input`.
@@ -679,7 +749,9 @@ public class YamlStream
 	/// @return .Ok, or the first error (the stream is then empty).
 	public Result<void, YamlParseError> Read(StringView input, YamlReadConfig config = .())
 	{
-		let reader = scope YamlReader(input, config);
+		Clear();
+		mSourceText = mSource.Copy(input);
+		let reader = scope YamlReader(mSourceText, config);
 		return ReadAll(reader);
 	}
 
@@ -689,6 +761,7 @@ public class YamlStream
 	/// @return .Ok, or the first error (the stream is then empty).
 	public Result<void, YamlParseError> Read(Stream stream, YamlReadConfig config = .())
 	{
+		Clear();
 		let reader = scope YamlReader();
 		reader.Reset(stream, config);
 		return ReadAll(reader);
@@ -716,23 +789,28 @@ public class YamlStream
 
 	Result<void, YamlParseError> ReadAll(YamlReader reader)
 	{
-		Clear();
 		if (reader.Next() case .Err(let startError))
+		{
+			Clear();
 			return .Err(startError);
+		}
 		while (true)
 		{
-			let document = new YamlDocument();
-			switch (document.ReadNext(reader))
+			let document = mSpare.IsEmpty ? new YamlDocument() : mSpare.PopBack();
+			document.mSourceStart = mSourceText.Ptr;
+			document.mSourceEnd = mSourceText.Ptr + mSourceText.Length;
+			switch (document.ReadNext(reader, mComposer))
 			{
 			case .Ok(let read):
 				if (!read)
 				{
-					delete document;
+					document.Clear();
+					mSpare.Add(document);
 					return .Ok;
 				}
 				mDocuments.Add(document);
 			case .Err(let error):
-				delete document;
+				mSpare.Add(document);
 				Clear();
 				return .Err(error);
 			}

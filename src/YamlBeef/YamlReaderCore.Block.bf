@@ -125,19 +125,41 @@ extension YamlReaderCore<TCursor>
 				return check;
 			jsonLike = true;
 		case '[', '{':
-			int depth = 0;
+			jsonLike = true;
+			// A collection inside one an earlier scan passed: its end is known
+			while (mBracketNext < mBracketOpen.Count && mBracketOpen[mBracketNext] < p)
+				mBracketNext++;
+			if (mBracketNext < mBracketOpen.Count && mBracketOpen[mBracketNext] == p && mBracketClose[mBracketNext] >= 0)
+			{
+				p = mBracketClose[mBracketNext] + 1;
+				break;
+			}
+			mBracketOpen.Clear();
+			mBracketClose.Clear();
+			mBracketStack.Clear();
+			mBracketNext = 0;
 			while (true)
 			{
+				int runEnd = Math.Min(mEnd, limit);
+				while (p < runEnd && (YamlChar.sClass[(uint8)mData[p]] & YamlChar.Bracket) == 0)
+					p++;
 				if (!Avail(p) || IsBreak(mData[p]))
 					return .Unclosed;
 				if (PastKeyLimit(start, p, ref limit))
 					return .TooLong;
 				char8 c = mData[p];
 				if (c == '[' || c == '{')
-					depth++;
+				{
+					mBracketStack.Add(mBracketOpen.Count);
+					mBracketOpen.Add(p);
+					mBracketClose.Add(-1);
+				}
 				else if (c == ']' || c == '}')
 				{
-					if (--depth == 0)
+					if (mBracketStack.IsEmpty)
+						return .NotKey;
+					mBracketClose[mBracketStack.PopBack()] = p;
+					if (mBracketStack.IsEmpty)
 					{
 						p++;
 						break;
@@ -159,8 +181,12 @@ extension YamlReaderCore<TCursor>
 			if (!IsPlainFirst(p, flow))
 				return .NotKey;
 			p++;
+			uint8 stops = flow ? YamlChar.Plain | YamlChar.Flow : YamlChar.Plain;
 			while (true)
 			{
+				int runEnd = Math.Min(mEnd, limit);
+				while (p < runEnd && (YamlChar.sClass[(uint8)mData[p]] & stops) == 0)
+					p++;
 				if (!Avail(p) || IsBreak(mData[p]))
 					return .NotKey;
 				if (PastKeyLimit(start, p, ref limit))
@@ -195,9 +221,13 @@ extension YamlReaderCore<TCursor>
 	KeyCheck SkipQuotedOnLine(int start, ref int p, ref int limit)
 	{
 		char8 quote = mData[p];
+		uint8 stops = quote == '"' ? YamlChar.Double : YamlChar.Single;
 		p++;
 		while (true)
 		{
+			int runEnd = Math.Min(mEnd, limit);
+			while (p < runEnd && (YamlChar.sClass[(uint8)mData[p]] & stops) == 0)
+				p++;
 			if (!Avail(p) || IsBreak(mData[p]))
 				return .Unclosed;
 			if (PastKeyLimit(start, p, ref limit))
@@ -371,6 +401,31 @@ extension YamlReaderCore<TCursor>
 		if (newLine || compact)
 		{
 			int keyStart = linePropsStart >= 0 ? linePropsStart : mPos;
+			bool quoted = c == '"' || c == '\'';
+			if (!HasProperties && (quoted || IsPlainFirst(mPos, false)))
+			{
+				// A scalar (the common case) is read once: when `:` follows it on its line, it was the first
+				// key of a mapping, whose start goes before it in the queue
+				int index = mQueue.Count;
+				int lineStart = mLineStart;
+				if (c == '"')
+					Try!(ScanDoubleQuoted(n + 1));
+				else if (c == '\'')
+					Try!(ScanSingleQuoted(n + 1));
+				else
+					Try!(ScanPlain(false, n + 1, false));
+				if (mLineStart == lineStart && KeyColonFollows(keyStart, false, quoted))
+				{
+					if (newLine && mLineTab)
+						return .Err(TabIndentation(keyStart));
+					if (!newLine && tabBefore)
+						return .Err(TabBeforeCollection(keyStart));
+					Try!(InsertMappingStart(index, false, keyStart));
+					Push(.BlockMapValue, keyStart - mLineStart);
+					return .Ok;
+				}
+				return ExpectLineEnd();
+			}
 			if (LookaheadKey(keyStart, false) == .Key)
 			{
 				if (newLine && mLineTab)
@@ -482,6 +537,37 @@ extension YamlReaderCore<TCursor>
 		if (c == ':' && IsBlankOrEnd(mPos + 1))
 		{
 			EmitEmpty(mPos);
+			mStack.Back.mState = .BlockMapValue;
+			return .Ok;
+		}
+		if (IsPlainFirst(mPos, false))
+		{
+			// A plain key (the common case): read it, then its `:` must follow on the line
+			int keyStart = mPos;
+			Try!(ScanPlain(false, 0, true));
+			if (!KeyColonFollows(keyStart, false, false))
+			{
+				if (mPos - keyStart > MaxImplicitKeyChars && Utf8.CountCodePoints(mData, keyStart, mPos) > MaxImplicitKeyChars)
+					return .Err(Fail(.InvalidKey, "Expected a mapping key: an implicit key must be at most 1024 characters long, up to its `:` (a longer key needs `? `)", keyStart));
+				return .Err(Fail(.InvalidStructure, "Expected a mapping key (`key: value`) at the mapping's indentation", keyStart));
+			}
+			mStack.Back.mState = .BlockMapValue;
+			return .Ok;
+		}
+		if (c == '"' || c == '\'')
+		{
+			// A quoted key, read once; it must end on its line, followed by `:`
+			int keyStart = mPos;
+			int lineStart = mLineStart;
+			Try!(c == '"' ? ScanDoubleQuoted(0) : ScanSingleQuoted(0));
+			if (mLineStart != lineStart)
+				return .Err(Fail(.InvalidKey, "Expected a mapping key: an implicit key must be on one line (a key spanning lines needs `? `)", keyStart));
+			if (!KeyColonFollows(keyStart, false, true))
+			{
+				if (mPos - keyStart > MaxImplicitKeyChars && Utf8.CountCodePoints(mData, keyStart, mPos) > MaxImplicitKeyChars)
+					return .Err(Fail(.InvalidKey, "Expected a mapping key: an implicit key must be at most 1024 characters long, up to its `:` (a longer key needs `? `)", keyStart));
+				return .Err(Fail(.InvalidStructure, "Expected a mapping key (`key: value`) at the mapping's indentation", keyStart));
+			}
 			mStack.Back.mState = .BlockMapValue;
 			return .Ok;
 		}

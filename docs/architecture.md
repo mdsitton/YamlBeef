@@ -121,6 +121,28 @@ Two readings follow the suite over the spec's literal text (status.md): the end 
 line as a line break would (`|\n  text∎` is `"text\n"`, L24T/01), and `%` escapes in tags are decoded
 (6CK3).
 
+### Speed
+
+Phase 3's measured changes (`bench/instructions.sh`: instructions per input byte, before → after,
+k8s / config / flow / small events: 35.5 → 21.6, 63.7 → 33.7, 93.7 → 54.0, 97.2 → 55.9):
+
+- **Byte classes** (`YamlChar.sClass`, 256 entries): every scanner's inner loop skips its ordinary bytes
+  with one table test, and only the bytes of its class (quotes, blanks, line breaks, `:`, `#`, controls,
+  non-ASCII) go to the per-character path, where UTF-8 and printability are checked
+  (`CheckCharSlow` settles C1 and U+FEFF/FFFE/FFFF from the lead byte).
+- **Views, not copies:** a scalar that needs no decoding (a plain one on one line, a quoted one without
+  escapes or line breaks) is queued as a range of the input (`EventRecord.mValueInInput`), valid while
+  the window keeps the step; only folded or escaped values go through `mText`. Event properties are read
+  from the record on request.
+- **One scan per key:** a scalar that may be a key (the first entry of a block mapping, a block mapping's
+  keys, a flow sequence's entries) is read once; when `:` follows on its line, the mapping's start is
+  inserted before it in the step's queue (`InsertMappingStart`). `LookaheadKey` remains for collection
+  keys and keys after properties, and a bracket scan remembers the matches of the collections it passed,
+  so nested flow collections are each scanned once.
+- **The line after a plain value** is measured once: the scanner's continuation check hands what it
+  found to `SkipToContent` (`mPeekFrom`).
+- `Next` is inlined to a few loads while events are queued.
+
 ### Characters, the window and errors
 
 `YamlText` validates nothing up front: what is allowed depends on where it is (quoted scalars take any
@@ -190,6 +212,15 @@ unresolved tags), so `1` and `0x1`, `a` and `"a"`, `~` and an empty key collide 
 default) reports the second key; LastWins and FirstWins remove an entry with FormatCore's `RemoveSubtree`;
 KeepAll checks nothing. The check happens while the key's event is current, so a stream can still locate
 it.
+
+### Building fast
+
+A document read from text copies the input once into its arena and reads that copy in place, so every
+scalar that needed no decoding is a view of it, not a copy (a YamlStream holds one copy for all its
+documents). The build state (the anchor table, the open collections, the key sets) is a `YamlComposer`
+a stream keeps for all its documents; a stream read again reuses its documents, and a document's name
+table (tags, anchors) is created by the first name. The composer reads each event's texts at once
+(`YamlReader.Describe`).
 
 ### JSON output
 

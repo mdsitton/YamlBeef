@@ -227,7 +227,9 @@ on both binaries and the Windows tests, committed.
    **Done 2026-10-04** (status.md lists the defaults chosen for §9 Q2, Q3 and the alias budget).
 3. **Speed.** Join the benchmark tracks (`YamlBeef …` columns), `bench/instructions.sh`, profile.
    Targets: events ≥ 3× libyaml (≥ 250 MB/s), document ≥ 2× libyaml's/libfyaml's document modes and
-   approaching ryml's tree, while passing everything.
+   approaching ryml's tree, while passing everything. **Done 2026-10-04**: the document target is met
+   everywhere (ahead of ryml's tree on 10 of 14 inputs), events reach 3.0–4.4× libyaml on the
+   real-world inputs and 2.0–2.6× on six generated ones (status.md, "Speed").
 4. **Encodings, positions, limits, streams, collect-errors.** Including the FormatCore detection change.
 5. **Emitter, PreserveStyle, mutation.** Normalized emitter checked by re-parse on all suite cases and the
    corpora; byte-exact preserving round trips of every valid case and corpus file; edits keep neighbors.

@@ -102,9 +102,12 @@ exactly what its columns time):
 - **Zig 0.16.0:** zig-yaml at main e5cf8ac (0.3.0-dev; the 0.2.0 tag does not build with Zig 0.16).
   - Typed is n/a: its struct mapping cannot express string-keyed maps.
 - **Beef:** no YAML parser written in Beef exists (docs/implementation-survey.md). The only hit,
-  beef-wrap/libyaml-beef, binds libyaml with a broken ABI and is not a Beef implementation. Columns
-  named `YamlBeef …` will go in with `ONLY='YamlBeef.*'` once YamlBeef parses, and plot.py makes them
-  the baselines.
+  beef-wrap/libyaml-beef, binds libyaml with a broken ABI and is not a Beef implementation. YamlBeef
+  (this repository; BeefBuild 0.43.6, Release, `beef/`, built by `build.sh beef`) has the events
+  (`YamlReader`: every event, each value decoded, every check on), tree (`YamlStream.Read`: every
+  document into a `YamlDocument`, duplicate keys checked as values; one stream read again per run) and
+  suite columns, measured with `ONLY='YamlBeef.*'`; plot.py makes them the baselines. Its emit, round
+  trip, preserve and typed columns come with its later phases.
 
 **Why cells fail** (every input is valid; FAIL = rejected, crashed, or a check that differs. Each was
 traced to the library, not the harness):

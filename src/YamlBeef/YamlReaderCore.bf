@@ -107,19 +107,21 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		}
 	}
 
-	/// A queued event; its texts are ranges of mText (length -1: none).
+	/// A queued event; its texts are ranges of mText (length -1: none), but a value that needed no
+	/// decoding is a range of the input (mValueInInput: offsets into the window, which keeps the step).
 	internal struct EventRecord
 	{
 		public YamlEvent mKind;
 		public YamlScalarStyle mStyle;
 		/// Collections: flow style. Documents: explicit `---` / `...`.
 		public bool mFlag;
+		public bool mValueInInput;
 		public int32 mAnchor;
 		public int32 mAnchorLength;
 		public int32 mTag;
 		public int32 mTagLength;
-		public int32 mValue;
 		public int32 mValueLength;
+		public int mValue;
 		public int mOffset;
 	}
 
@@ -136,6 +138,14 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	int mLineIndent;
 	bool mLineTab;
 	int mContentPos = -1;
+	/// What a plain scalar's continuation check found after the line break at mPeekFrom: the next
+	/// content line (its start, content, indentation and tab), so SkipToContent from that break need not
+	/// measure it again (-1: nothing).
+	int mPeekFrom = -1;
+	int mPeekLineStart;
+	int mPeekContent;
+	int mPeekIndent;
+	bool mPeekTab;
 	/// The cursor stopped on an error of the input; the reader's next error is replaced by it.
 	bool mInputFailed;
 	bool mFailed;
@@ -144,6 +154,14 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	GrowList<Frame> mStack ~ delete _;
 	/// Open collections.
 	int mDepth;
+
+	/// LookaheadKey's bracket matches: the flow collections its last bracket scan passed, by their
+	/// opening offset (ascending), with their closing offset (-1: not closed within the scan), so a
+	/// nested collection's own lookahead is a lookup; mBracketNext moves forward through them.
+	GrowList<int> mBracketOpen ~ delete _;
+	GrowList<int> mBracketClose ~ delete _;
+	GrowList<int> mBracketStack ~ delete _;
+	int mBracketNext;
 
 	GrowList<EventRecord> mQueue ~ delete _;
 	int mHead;
@@ -172,12 +190,8 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 
 	// The current event
 	internal YamlEvent mEvent;
-	internal YamlScalarStyle mScalarStyle;
-	internal bool mFlag;
-	internal StringView mValue;
-	internal StringView mAnchor;
-	internal StringView mTag;
-	internal int mEventOffset;
+	/// Its record in mQueue.
+	int mCurrent;
 
 	// Declared last: FormatCore's cursors and error are larger than the hot fields above, and placed
 	// before them they cost up to 1% (KdlBeef's migration measured it)
@@ -187,6 +201,9 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	public this()
 	{
 		mStack = new .();
+		mBracketOpen = new .();
+		mBracketClose = new .();
+		mBracketStack = new .();
 		mQueue = new .();
 		mText = new .();
 		mTagHandles = new .();
@@ -207,11 +224,15 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		mLineIndent = 0;
 		mLineTab = false;
 		mContentPos = -1;
+		mPeekFrom = -1;
 		mInputFailed = false;
 		mFailed = false;
 		mStack.Clear();
 		mStack.Add(.(.StreamStart, -1));
 		mDepth = 0;
+		mBracketOpen.Clear();
+		mBracketClose.Clear();
+		mBracketNext = 0;
 		mQueue.Clear();
 		mHead = 0;
 		mText.Clear();
@@ -220,26 +241,28 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		ResetDocument();
 		ClearAndDeleteItems!(mWarnings);
 		mEvent = .None;
-		mValue = default;
-		mAnchor = default;
-		mTag = default;
-		mEventOffset = 0;
+		mCurrent = 0;
 		mError = default;
 	}
 
-	/// The next event; on failure the error is in mError.
+	/// The next event; on failure the error is in mError. Inlined: a queued event is a few loads.
+	[Inline]
 	public Result<YamlEvent, YamlFailure> NextEvent()
 	{
 		if (mHead < mQueue.Count)
 			return Pop();
+		return NextStep();
+	}
+
+	/// The queue is empty: the next steps fill it.
+	Result<YamlEvent, YamlFailure> NextStep()
+	{
 		if (mFailed)
 			return .Err(default);
 		if (mStack.IsEmpty)
 		{
+			// Again: the stream's end (its record, the last of the queue, stays current)
 			mEvent = .StreamEnd;
-			mValue = default;
-			mAnchor = default;
-			mTag = default;
 			return YamlEvent.StreamEnd;
 		}
 		mQueue.Clear();
@@ -257,17 +280,78 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		return Pop();
 	}
 
+	[Inline]
 	YamlEvent Pop()
 	{
-		let record = ref mQueue[mHead++];
-		mEvent = record.mKind;
-		mScalarStyle = record.mStyle;
-		mFlag = record.mFlag;
-		mValue = record.mValueLength >= 0 ? StringView(mText, record.mValue, record.mValueLength) : default;
-		mAnchor = record.mAnchorLength >= 0 ? StringView(mText, record.mAnchor, record.mAnchorLength) : default;
-		mTag = record.mTagLength >= 0 ? StringView(mText, record.mTag, record.mTagLength) : default;
-		mEventOffset = record.mOffset;
+		mCurrent = mHead++;
+		mEvent = mQueue[mCurrent].mKind;
 		return mEvent;
+	}
+
+	// The current event's properties, from its record (valid until the next step clears the queue)
+
+	/// The current event's texts and properties from one look at its record (the document's builder).
+	[Inline]
+	internal void Describe(out StringView value, out StringView anchor, out StringView tag, out YamlScalarStyle style, out bool flag, out int offset)
+	{
+		let record = ref mQueue[mCurrent];
+		value = record.mValueLength < 0 ? default : record.mValueInInput ? StringView(mData + record.mValue, record.mValueLength) :
+			StringView(mText, record.mValue, record.mValueLength);
+		anchor = record.mAnchorLength >= 0 ? StringView(mText, record.mAnchor, record.mAnchorLength) : default;
+		tag = record.mTagLength >= 0 ? StringView(mText, record.mTag, record.mTagLength) : default;
+		style = record.mStyle;
+		flag = record.mFlag;
+		offset = record.mOffset;
+	}
+
+	/// Whether there is a current event with a record.
+	bool HasCurrent
+	{
+		[Inline]
+		get => mEvent != .None && mCurrent < mQueue.Count;
+	}
+
+	internal YamlScalarStyle mScalarStyle => HasCurrent ? mQueue[mCurrent].mStyle : .Plain;
+
+	internal bool mFlag => HasCurrent && mQueue[mCurrent].mFlag;
+
+	internal int mEventOffset => HasCurrent ? mQueue[mCurrent].mOffset : 0;
+
+	internal StringView mValue
+	{
+		get
+		{
+			if (!HasCurrent)
+				return default;
+			let record = ref mQueue[mCurrent];
+			if (record.mValueLength < 0)
+				return default;
+			if (record.mValueInInput)
+				return StringView(mData + record.mValue, record.mValueLength);
+			return StringView(mText, record.mValue, record.mValueLength);
+		}
+	}
+
+	internal StringView mAnchor
+	{
+		get
+		{
+			if (!HasCurrent)
+				return default;
+			let record = ref mQueue[mCurrent];
+			return record.mAnchorLength >= 0 ? StringView(mText, record.mAnchor, record.mAnchorLength) : default;
+		}
+	}
+
+	internal StringView mTag
+	{
+		get
+		{
+			if (!HasCurrent)
+				return default;
+			let record = ref mQueue[mCurrent];
+			return record.mTagLength >= 0 ? StringView(mText, record.mTag, record.mTagLength) : default;
+		}
 	}
 
 	Result<void, YamlFailure> Step()
@@ -366,6 +450,42 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		return .Ok;
 	}
 
+	/// A mapping's start inserted before the queued event at `index`: the key just read (in this step)
+	/// turned out to start a mapping.
+	Result<void, YamlFailure> InsertMappingStart(int index, bool flow, int offset)
+	{
+		if (mConfig.MaxDepth > 0 && mDepth >= mConfig.MaxDepth)
+			return .Err(Fail(.ResourceLimitExceeded, scope $"The nesting depth exceeds MaxDepth ({mConfig.MaxDepth})", offset));
+		mDepth++;
+		mQueue.AddDefault();
+		for (int i = mQueue.Count - 1; i > index; i--)
+			mQueue[i] = mQueue[i - 1];
+		ref EventRecord record = ref mQueue[index];
+		record = default;
+		record.mKind = .MappingStart;
+		record.mOffset = offset;
+		record.mFlag = flow;
+		record.mAnchorLength = -1;
+		record.mTagLength = -1;
+		record.mValueLength = -1;
+		return .Ok;
+	}
+
+	/// Whether the node just read (from `keyStart` to mPos, on one line) is an implicit key: blanks,
+	/// then `:` as a value indicator (after a JSON-like node in flow context, any `:`), within 1024
+	/// characters of its start.
+	bool KeyColonFollows(int keyStart, bool flow, bool jsonLike)
+	{
+		int q = mPos;
+		while (Avail(q) && IsBlank(mData[q]))
+			q++;
+		if (!Avail(q) || mData[q] != ':')
+			return false;
+		if (!(flow && jsonLike) && !ColonEndsPlain(q + 1, flow))
+			return false;
+		return q - keyStart <= MaxImplicitKeyChars || Utf8.CountCodePoints(mData, keyStart, q) <= MaxImplicitKeyChars;
+	}
+
 	void EmitEnd(YamlEvent kind, int offset)
 	{
 		mDepth--;
@@ -379,6 +499,16 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		record.mStyle = style;
 		record.mValue = (int32)valueStart;
 		record.mValueLength = (int32)(mText.Length - valueStart);
+	}
+
+	/// A scalar whose value is the input from `start` to `end` as it is.
+	void EmitScalarView(YamlScalarStyle style, int start, int end, int offset)
+	{
+		ref EventRecord record = ref AddNodeEvent(.Scalar, offset);
+		record.mStyle = style;
+		record.mValueInInput = true;
+		record.mValue = start;
+		record.mValueLength = (int32)(end - start);
 	}
 
 	/// An empty node: an empty plain scalar (with the pending properties).
@@ -503,10 +633,12 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 			Utf8.FindInvalid<YamlText>(mData, pos, Math.Min(mEnd, pos + 4), message, let kind, let badLength);
 			return .Err(Fail(.InvalidUtf8, message, pos, Math.Max(badLength, 1)));
 		}
-		if (!quoted)
+		// Outside quoted scalars: no C1 control but NEL (C2 80-9F), no U+FEFF, U+FFFE, U+FFFF (EF BB BF,
+		// EF BF BE, EF BF BF); the lead byte rules out the rest
+		if (!quoted && (b == 0xC2 || b == 0xEF))
 		{
-			uint32 cp = (uint32)Utf8.Decode(mData, pos, let decodedLength);
-			if ((cp >= 0x80 && cp < 0xA0 && cp != 0x85) || cp == 0xFEFF || cp == 0xFFFE || cp == 0xFFFF)
+			uint8 b1 = (uint8)mData[pos + 1];
+			if (b == 0xC2 ? (b1 < 0xA0 && b1 != 0x85) : ((b1 == 0xBB && (uint8)mData[pos + 2] == 0xBF) || (b1 == 0xBF && (uint8)mData[pos + 2] >= 0xBE)))
 				return .Err(InvalidChar(pos, quoted));
 		}
 		return length;
@@ -542,10 +674,11 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	Result<void, YamlFailure> SkipComment()
 	{
 		mPos++;
-		while (Avail(mPos))
+		while (true)
 		{
-			char8 c = mData[mPos];
-			if (IsBreak(c))
+			while (mPos < mEnd && (YamlChar.sClass[(uint8)mData[mPos]] & YamlChar.Line) == 0)
+				mPos++;
+			if (!Avail(mPos) || IsBreak(mData[mPos]))
 				break;
 			mPos += Try!(CheckChar(mPos, false));
 		}
@@ -580,6 +713,16 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	{
 		if (mPos == mContentPos && Avail(mPos))
 			return true;
+		if (mPos == mPeekFrom)
+		{
+			mPeekFrom = -1;
+			mLineStart = mPeekLineStart;
+			mPos = mPeekContent;
+			mLineIndent = mPeekIndent;
+			mLineTab = mPeekTab;
+			mContentPos = mPos;
+			return true;
+		}
 		if (mPos != mLineStart)
 		{
 			SkipBlanks();
@@ -594,8 +737,13 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		while (true)
 		{
 			int indentEnd = mPos;
-			while (Avail(indentEnd) && mData[indentEnd] == ' ')
-				indentEnd++;
+			while (true)
+			{
+				while (indentEnd < mEnd && mData[indentEnd] == ' ')
+					indentEnd++;
+				if (indentEnd < mEnd || !Avail(indentEnd) || mData[indentEnd] != ' ')
+					break;
+			}
 			mLineIndent = indentEnd - mLineStart;
 			mPos = indentEnd;
 			mLineTab = false;

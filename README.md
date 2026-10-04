@@ -6,9 +6,12 @@ hand-edited configs. The fifth format library after [TomlBeef](https://github.co
 KdlBeef, XmlBeef and JsonBeef, built on their shared core,
 [FormatCore](https://github.com/mdsitton/FormatCore).
 
-**Status: phase 1 of 7.** The event reader (`YamlReader`) passes the whole yaml-test-suite (402/402,
-from memory and from streams); documents, schemas, the emitter and typed mapping come next. The plan,
-requirements, design and research are in `docs/`:
+**Status: phase 3 of 7.** The event reader (`YamlReader`) and documents (`YamlDocument`, `YamlStream`:
+Core, JSON, failsafe and YAML 1.1 schemas, aliases as references, duplicate keys checked, JSON output)
+pass the whole yaml-test-suite (402/402, from memory and from streams). Events run at 3–4× libyaml on
+real-world files and documents faster than rapidyaml's tree on most inputs (`docs/status.md`, "Speed").
+The emitter, style preservation and typed mapping come next. The plan, requirements, design and research
+are in `docs/`:
 
 - [`docs/plan.md`](docs/plan.md) — requirements, design, phases, open questions
 - [`docs/architecture.md`](docs/architecture.md) — how the reader works

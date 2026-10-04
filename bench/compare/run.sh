@@ -58,7 +58,7 @@
 # A full run prints results.md (save it: bash run.sh > results.md, then python3 plot.py). With ONLY
 # (merge.sh), for example ONLY='libyaml.*|PyYAML.*' bash run.sh, only the matching implementations
 # are measured and results.md (or the file RESULTS names) is updated in place; inputs not named keep
-# their saved rows. YamlBeef's own columns go in the same way once it parses: ONLY='YamlBeef.*'.
+# their saved rows. YamlBeef's own columns (events, tree, suite) go in the same way: ONLY='YamlBeef.*'.
 set -uo pipefail
 C="$(cd "$(dirname "$0")" && pwd)"
 B="$C/bin"
@@ -111,6 +111,7 @@ JV="$B/java/bin/yamlbench"
 JJ="$B/java/bin/yamlbench-jackson"
 CS="$B/yamlbench-cs/YamlBench"
 ZG="$B/zig-yamlbench"
+BF="$B/beef-yamlbench"
 EVENTS=(
 	"libyaml|C|$B/libyaml events"
 	"libfyaml|C|$B/libfyaml events"
@@ -127,6 +128,7 @@ EVENTS=(
 	"YAML::PP Parser|Perl|$PL yamlpp-events"
 	"lyaml (LuaJIT)|Lua|luajit $LUA lyaml-events"
 	"lyaml (Lua 5.5)|Lua|lua5.5 $LUA lyaml-events"
+	"YamlBeef YamlReader|Beef|$BF yamlbeef-events"
 )
 TREE=(
 	"libyaml document|C|$B/libyaml tree"
@@ -148,6 +150,7 @@ TREE=(
 	"js-yaml AST|JavaScript|$JS jsyaml-tree"
 	"yaml Document|JavaScript|$JS yaml-tree"
 	"zig-yaml|Zig|$ZG tree"
+	"YamlBeef YamlDocument|Beef|$BF yamlbeef-tree"
 )
 NATIVE=(
 	"glaze generic|C++|$B/glaze native"
@@ -246,6 +249,7 @@ SUITE=(
 	"YAML::PP|Perl|$PL yamlpp-suite"
 	"lyaml|Lua|luajit $LUA lyaml-suite"
 	"zig-yaml|Zig|$ZG suite"
+	"YamlBeef|Beef|$BF suite"
 )
 
 # The reference check lines of an input for a track ("<label> <line>" each; see reference.py)
