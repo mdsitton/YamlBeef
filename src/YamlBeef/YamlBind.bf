@@ -1,0 +1,331 @@
+using System;
+using System.Collections;
+using FormatCore;
+using internal FormatCore;
+using internal YamlBeef;
+
+namespace YamlBeef;
+
+/// @brief What the code [YamlObject] generates calls for each value (and what converters can use):
+/// reading a node as a field's type, located errors, writing values. Aliases are read as the node they
+/// refer to (a copy), charged to YamlReadConfig.MaxAliasExpansion; an alias inside the node it refers
+/// to is a CyclicAlias error.
+public static class YamlBind
+{
+	/// An error at `node`'s position.
+	static YamlParseError At(YamlNode node, YamlErrorKind kind, StringView message)
+	{
+		int line = 0;
+		int column = 0;
+		node.TryGetPosition(out line, out column);
+		return YamlParseError(kind, message, line, column, node.Offset, 1);
+	}
+
+	/// What a node is, for messages.
+	static void Describe(YamlNode node, String output)
+	{
+		switch (node.Kind)
+		{
+		case .Mapping: output.Append("a mapping");
+		case .Sequence: output.Append("a sequence");
+		case .Scalar:
+			switch (node.Type)
+			{
+			case .Null: output.Append("null");
+			case .Bool: output.Append("a boolean");
+			case .Int: output.Append("an integer");
+			case .Float: output.Append("a float");
+			case .Invalid: output.Append("an invalid value");
+			default: output.Append("a string");
+			}
+			let text = node.Value;
+			if (!text.IsEmpty && text.Length <= 40 && !text.Contains('\n'))
+				output.AppendF(" (`{}`)", text);
+		default: output.Append("nothing");
+		}
+	}
+
+	static YamlParseError Mismatch(YamlNode node, StringView expected)
+	{
+		let found = scope String();
+		Describe(node, found);
+		return At(node, .TypeMismatch, scope $"Expected {expected}, found {found}");
+	}
+
+	/// @brief The error with `/name` prepended to its path.
+	/// @param error The error.
+	/// @param name The key.
+	/// @return The error.
+	public static YamlParseError AtMember(YamlParseError error, StringView name)
+	{
+		var error;
+		error.PrependPath(scope $"/{name}");
+		return error;
+	}
+
+	/// @brief The error with `/index` prepended to its path.
+	/// @param error The error.
+	/// @param index The index.
+	/// @return The error.
+	public static YamlParseError AtIndex(YamlParseError error, int index)
+	{
+		var error;
+		error.PrependPath(scope $"/{index}");
+		return error;
+	}
+
+	/// @brief A MissingValue error: the mapping `node` lacks the required key `name`.
+	public static YamlParseError Missing(YamlNode node, StringView name)
+	{
+		return At(node, .MissingValue, scope $"The required key `{name}` is missing");
+	}
+
+	/// @brief An UnknownKey error (a [YamlObject(Strict=true)] mapping with a key no field takes).
+	public static YamlParseError Unknown(YamlNode key, StringView name)
+	{
+		return At(key, .UnknownKey, scope $"No field takes the key `{name}` (Strict)");
+	}
+
+	/// @brief An InvalidValue error: `text` is not one of the enum's `cases`.
+	public static YamlParseError UnknownCase(YamlNode node, StringView text, StringView cases)
+	{
+		return At(node, .InvalidValue, scope $"`{text}` is not one of: {cases}");
+	}
+
+	/// @brief An InvalidValue error at `node` (for converters).
+	/// @param node The node.
+	/// @param message The message.
+	/// @return The error.
+	public static YamlParseError Invalid(YamlNode node, StringView message)
+	{
+		return At(node, .InvalidValue, message);
+	}
+
+	/// @brief The node itself, or for an alias the node it refers to (its nodes charged to the alias
+	/// budget; an alias inside that node is a cycle).
+	/// @param node The node.
+	/// @return The node to read, or a CyclicAlias or ResourceLimitExceeded error.
+	public static Result<YamlNode, YamlParseError> Resolve(YamlNode node)
+	{
+		if (!node.IsAlias)
+			return node;
+		let document = node.mDocument;
+		uint32 target = node.mDocument.Follow(node.mId);
+		if (YamlTree.IsSelfOrAncestor(document.mNodes.Ptr, target, node.mId))
+			return .Err(At(node, .CyclicAlias, scope $"The alias *{node.Value} is inside the node it refers to: a typed read cannot copy a cycle"));
+		if (!document.ChargeAlias(target))
+			return .Err(At(node, .ResourceLimitExceeded, "Aliases expand to more nodes than MaxAliasExpansion allows"));
+		return YamlNode(document, target);
+	}
+
+	/// @brief Whether `node` (through an alias) is null: an empty node, `~`, `null` under the schema.
+	public static bool IsNull(YamlNode node) => node.Kind != .Mapping && node.Kind != .Sequence && node.Type == .Null;
+
+	/// @brief `node` as a mapping (through an alias), or a TypeMismatch error.
+	public static Result<YamlNode, YamlParseError> Mapping(YamlNode node)
+	{
+		let resolved = Try!(Resolve(node));
+		if (resolved.Kind != .Mapping)
+			return .Err(Mismatch(resolved, "a mapping"));
+		return resolved;
+	}
+
+	/// @brief `node` as a sequence (through an alias), or a TypeMismatch error.
+	public static Result<YamlNode, YamlParseError> Sequence(YamlNode node)
+	{
+		let resolved = Try!(Resolve(node));
+		if (resolved.Kind != .Sequence)
+			return .Err(Mismatch(resolved, "a sequence"));
+		return resolved;
+	}
+
+	/// @brief A mapping's entries for a typed read: with merge keys applied (each merged mapping charged to
+	/// the alias budget, as a copy).
+	/// @param mapping The mapping (resolved).
+	/// @return The entries (to Dispose), or the merge's error.
+	public static Result<YamlMergedEntries, YamlParseError> Entries(YamlNode mapping)
+	{
+		let document = mapping.mDocument;
+		if (!document.mNodes[mapping.mId].mFlags.HasFlag(.Merge))
+			return YamlMergedEntries(mapping, null);
+		let entries = scope List<(uint32 key, uint32 value, bool merged)>();
+		Try!(document.MergedEntries(mapping.mId, entries));
+		let list = new List<YamlEntry>(entries.Count);
+		for (let entry in entries)
+		{
+			if (entry.merged && !document.ChargeAlias(entry.value))
+			{
+				delete list;
+				return .Err(At(mapping, .ResourceLimitExceeded, "Merged entries expand to more nodes than MaxAliasExpansion allows"));
+			}
+			YamlEntry item;
+			item.Key = YamlNode(document, entry.key);
+			item.Value = YamlNode(document, entry.value);
+			list.Add(item);
+		}
+		return YamlMergedEntries(mapping, list);
+	}
+
+	/// @brief A mapping key's text: a scalar (through an alias); a collection key is a TypeMismatch.
+	public static Result<StringView, YamlParseError> KeyText(YamlNode key)
+	{
+		let resolved = Try!(Resolve(key));
+		if (resolved.Kind != .Scalar)
+			return .Err(Mismatch(resolved, "a scalar key"));
+		return resolved.Value;
+	}
+
+	/// A scalar (through an alias), or a TypeMismatch error naming `expected`.
+	static Result<YamlNode, YamlParseError> Scalar(YamlNode node, StringView expected)
+	{
+		let resolved = Try!(Resolve(node));
+		if (resolved.Kind != .Scalar)
+			return .Err(Mismatch(resolved, expected));
+		return resolved;
+	}
+
+	/// @brief A boolean: `true` and `false` (and their capitalized forms but under the JSON schema; YAML
+	/// 1.1's `yes`, `no`, `on`, `off` under that schema).
+	public static Result<bool, YamlParseError> ReadBool(YamlNode node)
+	{
+		let scalar = Try!(Scalar(node, "a boolean"));
+		if (!scalar.TryGetBool(let value))
+			return .Err(Mismatch(scalar, "a boolean"));
+		return value;
+	}
+
+	/// @brief An integer from `min` to `max` (any notation of the schema: `0x1F`, `0o17`).
+	public static Result<int64, YamlParseError> ReadInteger(YamlNode node, int64 min, int64 max)
+	{
+		let scalar = Try!(Scalar(node, "an integer"));
+		if (scalar.Type != .Int)
+			return .Err(Mismatch(scalar, "an integer"));
+		if (!scalar.TryGetInt64(let value) || value < min || value > max)
+			return .Err(At(scalar, .OutOfRange, scope $"`{scalar.Value}` is outside the range {min} to {max}"));
+		return value;
+	}
+
+	/// @brief An integer from 0 to 2^64 − 1.
+	public static Result<uint64, YamlParseError> ReadUInt64(YamlNode node)
+	{
+		let scalar = Try!(Scalar(node, "an integer"));
+		if (scalar.Type != .Int)
+			return .Err(Mismatch(scalar, "an integer"));
+		if (!scalar.TryGetUInt64(let value))
+			return .Err(At(scalar, .OutOfRange, scope $"`{scalar.Value}` is outside the range 0 to 18446744073709551615"));
+		return value;
+	}
+
+	/// @brief A number: a float (`.inf`, `.nan` too) or an integer.
+	public static Result<double, YamlParseError> ReadDouble(YamlNode node)
+	{
+		let scalar = Try!(Scalar(node, "a number"));
+		if (!scalar.TryGetDouble(let value))
+			return .Err(Mismatch(scalar, "a number"));
+		return value;
+	}
+
+	/// @brief A scalar's text (an enum case).
+	public static Result<StringView, YamlParseError> ReadText(YamlNode node)
+	{
+		let scalar = Try!(Scalar(node, "a scalar"));
+		return scalar.Value;
+	}
+
+	/// @brief Sets `target` (null: a new String from `alloc`, or the heap) to a scalar's text as written
+	/// (`1.10` stays `1.10`, `yes` stays `yes`), or to null for a null (an empty node, `~`, `null`).
+	public static Result<void, YamlParseError> ReadString(YamlNode node, ref String target, ITypedAllocator alloc)
+	{
+		let scalar = Try!(Scalar(node, "a string"));
+		if (scalar.Type == .Null)
+		{
+			if (alloc == null)
+				delete target;
+			target = null;
+			return .Ok;
+		}
+		StringView text = scalar.Value;
+		if (target == null)
+			target = (alloc != null) ? new:alloc String(text) : new String(text);
+		else
+			target.Set(text);
+		return .Ok;
+	}
+
+	/// @brief An integer key of a Dictionary (its text read as the schema reads integers).
+	public static Result<int64, YamlParseError> ParseKeyInteger(YamlNode key, StringView text, int64 min, int64 max)
+	{
+		let resolution = YamlResolver.Implicit(text, .Core);
+		if (resolution.mType != .Int || resolution.mIntKind != .Int64)
+			return .Err(At(key, .TypeMismatch, scope $"The key `{text}` is not an integer"));
+		int64 value = (int64)resolution.mBits;
+		if (value < min || value > max)
+			return .Err(At(key, .OutOfRange, scope $"The key {value} is outside the range {min} to {max}"));
+		return value;
+	}
+
+	/// @brief An unsigned 64-bit integer key of a Dictionary.
+	public static Result<uint64, YamlParseError> ParseKeyUInt64(YamlNode key, StringView text)
+	{
+		let resolution = YamlResolver.Implicit(text, .Core);
+		if (resolution.mType != .Int || resolution.mIntKind == .Big || (resolution.mIntKind == .Int64 && (int64)resolution.mBits < 0))
+			return .Err(At(key, .TypeMismatch, scope $"The key `{text}` is not an unsigned integer"));
+		return resolution.mBits;
+	}
+
+	// Writing
+
+	/// @brief Writes `null`.
+	public static void WriteNull(YamlWriter writer)
+	{
+		writer.Scalar("null", .Plain);
+	}
+
+	/// @brief Writes an integer.
+	public static void WriteInteger(YamlWriter writer, int64 value)
+	{
+		writer.Scalar(scope String()..Append(value), .Plain);
+	}
+
+	/// @brief Writes an unsigned integer.
+	public static void WriteUInt64(YamlWriter writer, uint64 value)
+	{
+		writer.Scalar(scope String()..Append(value), .Plain);
+	}
+
+	/// @brief Writes a double: the shortest text that reads back as it, a float under the Core schema
+	/// and YAML 1.1 (`1.0`, `1.0e+21`, `.inf`, `-.inf`, `.nan`).
+	public static void WriteDouble(YamlWriter writer, double value)
+	{
+		let text = scope String();
+		if (value.IsNaN)
+			text.Append(".nan");
+		else if (value.IsInfinity)
+			text.Append(value > 0 ? ".inf" : "-.inf");
+		else
+			ShortestDouble.Append(text, value, .() { mNotation = .EcmaScript, mFraction = .Mantissa, mExponentPlus = true });
+		writer.Scalar(text, .Plain);
+	}
+
+	/// @brief Writes a float with its own shortest text (`0.1`, not 0.10000000149011612).
+	public static void WriteFloat(YamlWriter writer, float value)
+	{
+		let text = scope String();
+		if (value.IsNaN)
+			text.Append(".nan");
+		else if (value.IsInfinity)
+			text.Append(value > 0 ? ".inf" : "-.inf");
+		else
+			ShortestDouble.Append(text, value, .() { mNotation = .EcmaScript, mFraction = .Mantissa, mExponentPlus = true });
+		writer.Scalar(text, .Plain);
+	}
+
+	/// @brief Writes a string (quoted where it would read as another type), or `null`.
+	public static void WriteString(YamlWriter writer, String value)
+	{
+		if (value == null)
+			WriteNull(writer);
+		else
+			writer.Scalar(value, .Auto);
+	}
+}

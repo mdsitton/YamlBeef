@@ -15,7 +15,10 @@ public enum YamlWarningKind : uint8
 	ReservedDirective,
 	/// @brief A block scalar's indentation indicator on a top-level node: the grammar counts it from
 	/// column -1 (`--- |1` takes content from column 0), where libyaml and PyYAML count from 0.
-	TopLevelIndentationIndicator
+	TopLevelIndentationIndicator,
+	/// @brief YamlReadConfig.Lenient: a flow collection's closing bracket indented less than its lines
+	/// must be (`k: [\n  a\n]`), read as libyaml and PyYAML read it.
+	UnderIndentedFlow
 }
 
 /// @brief A warning with its location; it owns its text.

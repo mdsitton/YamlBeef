@@ -1,6 +1,7 @@
 # What test-yaml-corpus.sh expects of particular corpus files (docs/test-suites.md §5):
 # path<TAB>reject   invalid YAML: every mode rejects it
 # path<TAB>dup      valid syntax with a duplicate key: rejected by documents (DuplicateKeys = Error)
+# path<TAB>invalid  data its tag rejects (`!!binary` that is not base64): JSON output is an InvalidValue error
 k8s-website-examples/content/en/examples/pods/inject/envars-file-container.yaml	reject
 jekyll/test/source/_posts/2008-02-03-wrong-extension.yml	reject
 k8s-examples/_archived/openshift-origin/etcd-controller.yaml	dup
@@ -9,3 +10,4 @@ k8s-examples/_archived/openshift-origin/openshift-controller.yaml	dup
 k8s-examples/_archived/persistent-volume-provisioning/quobyte/quobyte-admin-secret.yaml	dup
 k8s-examples/_archived/volumes/scaleio/sc-pvc.yaml	dup
 prometheus-config/config/testdata/section_key_dup.bad.yml	dup
+prometheus-config/config/testdata/labelmap.bad.yml	invalid

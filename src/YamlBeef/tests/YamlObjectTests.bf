@@ -1,0 +1,292 @@
+using System;
+using System.Collections;
+
+namespace YamlBeef;
+
+/// [YamlObject]: typed reading and writing through FormatCore's mapping framework.
+static class YamlObjectTests
+{
+	enum Color
+	{
+		Red,
+		DarkBlue
+	}
+
+	[YamlObject]
+	struct Point
+	{
+		public int32 x;
+		public int32 y;
+	}
+
+	[YamlObject]
+	class Inner
+	{
+		public String name ~ delete _;
+		public int32 port;
+		public Inner next ~ delete _;
+	}
+
+	[YamlObject]
+	class Settings
+	{
+		public String host ~ delete _;
+		[YamlRequired]
+		public int32 port;
+		public bool tls;
+		public double ratio;
+		public float scale;
+		public uint64 big;
+		public Color color;
+		public int32? limit;
+		public Point point;
+		public List<String> tags ~ DeleteContainerAndItems!(_);
+		public Dictionary<String, int32> weights ~ DeleteDictionaryAndKeys!(_);
+		public Dictionary<int32, String> names ~ DeleteDictionaryAndValues!(_);
+		public Inner inner ~ delete _;
+		public List<Inner> servers ~ DeleteContainerAndItems!(_);
+		[YamlName("namespace"), YamlAlias("ns")]
+		public String space ~ delete _;
+		[YamlIgnore]
+		public int32 ignored;
+	}
+
+	[YamlObject(Naming = .SnakeCase, Strict = true, OmitNulls = true)]
+	class Strict
+	{
+		public int32 maxRetries;
+		public String displayName ~ delete _;
+	}
+
+	[YamlObject]
+	class Text
+	{
+		public String country ~ delete _;
+		public String version ~ delete _;
+		public String empty ~ delete _;
+	}
+
+	[YamlObject]
+	class Flag
+	{
+		public bool on;
+	}
+
+	struct Celsius
+	{
+		public double mValue;
+	}
+
+	/// `21.5C`
+	[YamlConverter(typeof(Celsius))]
+	struct CelsiusYaml : IYamlConverter<Celsius>
+	{
+		public static Result<void, YamlParseError> Read(YamlNode node, ref Celsius target)
+		{
+			StringView text = node.Value;
+			if (text.EndsWith('C'))
+			{
+				if (double.Parse(text.Substring(0, text.Length - 1)) case .Ok(let value))
+				{
+					target.mValue = value;
+					return .Ok;
+				}
+			}
+			return .Err(YamlBind.Invalid(node, "Expected a temperature such as `21.5C`"));
+		}
+
+		public static void Write(Celsius value, YamlWriter writer)
+		{
+			writer.Scalar(scope String()..AppendF("{}C", value.mValue), .Plain);
+		}
+	}
+
+	/// A count written in words, for one field only
+	struct Words : IYamlConverter<int32>
+	{
+		public static Result<void, YamlParseError> Read(YamlNode node, ref int32 target)
+		{
+			switch (node.Value)
+			{
+			case "one": target = 1;
+			case "two": target = 2;
+			default: return .Err(YamlBind.Invalid(node, "Expected one or two"));
+			}
+			return .Ok;
+		}
+
+		public static void Write(int32 value, YamlWriter writer)
+		{
+			writer.Scalar(value == 1 ? "one" : "two", .Plain);
+		}
+	}
+
+	[YamlObject]
+	class Station
+	{
+		public Celsius outside;
+		public List<Celsius> history ~ delete _;
+		[YamlUseConverter(typeof(Words))]
+		public int32 sensors;
+		public float scale;
+	}
+
+	[YamlObject]
+	class Base
+	{
+		public int32 id;
+	}
+
+	[YamlObject(Naming = .SnakeCase)]
+	class Derived : Base
+	{
+		public String displayName ~ delete _;
+	}
+
+	[Test]
+	public static void ReadValues()
+	{
+		let settings = scope Settings();
+		let input = """
+			host: example.com
+			port: 0x1F90
+			tls: true
+			ratio: 0.5
+			scale: 0.1
+			big: 18446744073709551615
+			color: DarkBlue
+			limit: ~
+			point: {x: 1, y: -2}
+			tags: [a, "b c", 'yes']
+			weights: {a: 1, b: 2}
+			names: {1: one, 2: two}
+			inner:
+			  name: in
+			  port: 2
+			  next: {name: deeper, port: 3}
+			servers:
+			- {name: s1, port: 10}
+			- name: s2
+			  port: 11
+			ns: kube-system
+			ignored: 7
+			""";
+		Test.Assert(YamlSerializer.Read(input, settings) case .Ok);
+		Test.Assert(settings.host == "example.com" && settings.port == 8080 && settings.tls && settings.ratio == 0.5 && settings.scale == 0.1f);
+		Test.Assert(settings.big == uint64.MaxValue && settings.color == .DarkBlue && !settings.limit.HasValue);
+		Test.Assert(settings.point.x == 1 && settings.point.y == -2);
+		Test.Assert(settings.tags.Count == 3 && settings.tags[1] == "b c" && settings.tags[2] == "yes");
+		Test.Assert(settings.weights["b"] == 2 && settings.names[2] == "two");
+		Test.Assert(settings.inner.name == "in" && settings.inner.next.port == 3);
+		Test.Assert(settings.servers.Count == 2 && settings.servers[1].name == "s2");
+		Test.Assert(settings.space == "kube-system" && settings.ignored == 0);
+		// Reading again fills the same object
+		Test.Assert(YamlSerializer.Read("port: 1\ntags: [x]\n", settings) case .Ok);
+		Test.Assert(settings.port == 1 && settings.tags.Count == 1 && settings.host == "example.com");
+	}
+
+	[Test]
+	public static void Strings()
+	{
+		// A String takes the scalar's text as written: no Norway problem, versions keep their zero; a
+		// null is null
+		let text = scope Text();
+		Test.Assert(YamlSerializer.Read("country: NO\nversion: 1.10\nempty:\n", text) case .Ok);
+		Test.Assert(text.country == "NO" && text.version == "1.10" && text.empty == null);
+		// A boolean field takes the schema's booleans: `yes` only under YAML 1.1
+		let flag = scope Flag();
+		Test.Assert(YamlSerializer.Read("on: yes\n", flag) case .Err(let mismatch) && mismatch.mKind == .TypeMismatch);
+		YamlReadConfig config = .();
+		config.Schema = .Yaml11;
+		Test.Assert(YamlSerializer.Read("on: yes\n", flag, config) case .Ok && flag.on);
+	}
+
+	[Test]
+	public static void Errors()
+	{
+		let settings = scope Settings();
+		Test.Assert(YamlSerializer.Read("host: x\n", settings) case .Err(let missing) && missing.mKind == .MissingValue);
+		Test.Assert(YamlSerializer.Read("port: 1\ninner:\n  port: high\n", settings) case .Err(let mismatch));
+		Test.Assert(mismatch.mKind == .TypeMismatch && mismatch.mPath == "/inner/port" && mismatch.mLine == 3 && mismatch.mColumn == 9);
+		Test.Assert(YamlSerializer.Read("port: 1\nservers:\n- port: 1\n- port: 99999999999\n", settings) case .Err(let range));
+		Test.Assert(range.mKind == .OutOfRange && range.mPath == "/servers/1/port");
+		Test.Assert(YamlSerializer.Read("port: 1\ncolor: Green\n", settings) case .Err(let unknownCase) && unknownCase.mKind == .InvalidValue);
+		Test.Assert(YamlSerializer.Read("port: 1\ntags: {a: b}\n", settings) case .Err(let notSequence) && notSequence.mKind == .TypeMismatch);
+		let strict = scope Strict();
+		Test.Assert(YamlSerializer.Read("max_retries: 3\ndisplay_name: x\n", strict) case .Ok && strict.maxRetries == 3 && strict.displayName == "x");
+		Test.Assert(YamlSerializer.Read("max_retries: 3\nextra: 1\n", strict) case .Err(let unknown) && unknown.mKind == .UnknownKey && unknown.mLine == 2);
+		// The document's own errors come first
+		Test.Assert(YamlSerializer.Read("port: 1\nport: 2\n", settings) case .Err(let duplicate) && duplicate.mKind == .DuplicateKey);
+	}
+
+	[Test]
+	public static void Aliases()
+	{
+		let settings = scope Settings();
+		Test.Assert(YamlSerializer.Read("port: 1\ninner: &i {name: a, port: 5}\nservers: [*i, *i]\n", settings) case .Ok);
+		Test.Assert(settings.servers.Count == 2 && settings.servers[1].port == 5 && settings.servers[0] != settings.inner);
+		// A cycle cannot be copied
+		let inner = scope Inner();
+		Test.Assert(YamlSerializer.Read("&a {name: x, next: *a}\n", inner) case .Err(let cycle) && cycle.mKind == .CyclicAlias);
+		// The copies count against MaxAliasExpansion
+		YamlReadConfig config = .();
+		config.MaxAliasExpansion = 10;
+		let bomb = "port: 1\ninner: &i {name: a, port: 5}\nservers: [*i, *i, *i, *i, *i]\n";
+		Test.Assert(YamlSerializer.Read(bomb, settings, config) case .Err(let budget) && budget.mKind == .ResourceLimitExceeded);
+	}
+
+	[Test]
+	public static void Write()
+	{
+		let settings = scope Settings();
+		Test.Assert(YamlSerializer.Read("host: a\nport: 2\ntags: ['yes', '12', plain]\ncolor: Red\nlimit: 4\nspace: s\nservers: []\n", settings) case .Ok);
+		settings.ratio = 1;
+		let output = scope String();
+		Test.Assert(YamlSerializer.Write(settings, output) case .Ok);
+		Test.Assert(output.Contains("host: a\n") && output.Contains("ratio: 1.0\n") && output.Contains("- 'yes'\n- '12'\n- plain\n") && output.Contains("namespace: null\n"));
+		Test.Assert(output.Contains("weights: null\n") && output.Contains("servers: []\n") && output.Contains("color: Red\n") && output.Contains("limit: 4\n"));
+		// What is written reads back the same
+		let again = scope Settings();
+		Test.Assert(YamlSerializer.Read(output, again) case .Ok);
+		Test.Assert(again.host == "a" && again.port == 2 && again.ratio == 1 && again.tags[0] == "yes" && again.tags[1] == "12" && again.limit == 4);
+		let strict = scope Strict();
+		strict.maxRetries = 2;
+		output.Clear();
+		Test.Assert(YamlSerializer.Write(strict, output) case .Ok);
+		Test.Assert(output == "max_retries: 2\n");
+	}
+
+	[Test]
+	public static void Converters()
+	{
+		let station = scope Station();
+		Test.Assert(YamlSerializer.Read("outside: 21.5C\nhistory: [20C, 19.5C]\nsensors: two\nscale: 0.1\n", station) case .Ok);
+		Test.Assert(station.outside.mValue == 21.5 && station.history[1].mValue == 19.5 && station.sensors == 2 && station.scale == 0.1f);
+		let output = scope String();
+		Test.Assert(YamlSerializer.Write(station, output) case .Ok);
+		Test.Assert(output == "outside: 21.5C\nhistory:\n- 20C\n- 19.5C\nsensors: two\nscale: 0.1\n");
+		// (A read that fails leaves what it read so far: the list was emptied before its first item)
+		Test.Assert(YamlSerializer.Read("history: [hot]\n", station) case .Err(let invalid) && invalid.mKind == .InvalidValue && invalid.mPath == "/history/0");
+	}
+
+	[Test]
+	public static void Inheritance()
+	{
+		// Each level names its own fields
+		let derived = scope Derived();
+		Test.Assert(YamlSerializer.Read("id: 4\ndisplay_name: four\n", derived) case .Ok);
+		Test.Assert(derived.id == 4 && derived.displayName == "four");
+		let output = scope String();
+		Test.Assert(YamlSerializer.Write(derived, output) case .Ok);
+		Test.Assert(output == "id: 4\ndisplay_name: four\n");
+	}
+
+	[Test]
+	public static void ReadAll()
+	{
+		let items = scope List<Inner>();
+		defer { ClearAndDeleteItems!(items); }
+		Test.Assert(YamlSerializer.ReadAll("name: a\n---\nname: b\nport: 2\n", items) case .Ok);
+		Test.Assert(items.Count == 2 && items[1].name == "b" && items[1].port == 2);
+	}
+}

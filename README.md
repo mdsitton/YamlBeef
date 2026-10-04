@@ -6,18 +6,20 @@ hand-edited configs. The fifth format library after [TomlBeef](https://github.co
 KdlBeef, XmlBeef and JsonBeef, built on their shared core,
 [FormatCore](https://github.com/mdsitton/FormatCore).
 
-**Status: phase 5 of 7.** The event reader (`YamlReader`) and documents (`YamlDocument`, `YamlStream`:
+**Status: all seven phases of the plan are done.** The event reader (`YamlReader`) and documents (`YamlDocument`, `YamlStream`:
 Core, JSON, failsafe and YAML 1.1 schemas, aliases as references, duplicate keys checked, JSON output)
 pass the whole yaml-test-suite (402/402, from memory and from streams). They read UTF-8, UTF-16 and
 UTF-32, give nodes their line and column, limit what hostile input can cost
 (`YamlReadConfig.Untrusted`), and can report every error rather than the first (`CollectErrors`).
 `YamlWriter` writes YAML (plain where it stays the same value, quoted where a YAML 1.1 reader would
 retype it). A document read with `PreserveStyle` writes back byte for byte, comments and layout
-included, with only what was edited written anew.
+included, with only what was edited written anew. `[YamlObject]` maps classes and structs to YAML and
+back (`YamlSerializer.Read`, `Write`), with located errors and paths (`/spec/replicas`).
 Events run at 3–4× libyaml on real-world files and documents faster than rapidyaml's tree on most inputs
 (`docs/status.md`, "Speed").
-Typed mapping (`[YamlObject]`) comes next. The plan, requirements, design and research
-are in `docs/`:
+Merge keys (`<<`) apply by default; a lenient mode and YAML 1.1's timestamps and binary data are
+there for the files that need them. Open items and the defaults awaiting confirmation are in
+`docs/status.md`. The plan, requirements, design and research are in `docs/`:
 
 - [`docs/plan.md`](docs/plan.md) — requirements, design, phases, open questions
 - [`docs/architecture.md`](docs/architecture.md) — how the reader works

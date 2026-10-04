@@ -84,6 +84,15 @@ extension YamlDocument
 		record.mLength = 0;
 		record.mStyle = .Plain;
 		record.mFlags &= ~(.Resolved | .Flow);
+		// A standard tag of the other kind of collection (`!!seq` on what is now a mapping) goes
+		if (record.mTag != 0)
+		{
+			StringView tag = mNames[record.mTag];
+			bool mappingTag = tag == "tag:yaml.org,2002:map" || tag == "tag:yaml.org,2002:set";
+			bool sequenceTag = tag == "tag:yaml.org,2002:seq" || tag == "tag:yaml.org,2002:omap" || tag == "tag:yaml.org,2002:pairs";
+			if ((kind == .Mapping && sequenceTag) || (kind == .Sequence && mappingTag))
+				record.mTag = 0;
+		}
 		MarkChanged(id, .Changed);
 	}
 

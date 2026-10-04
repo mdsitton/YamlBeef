@@ -33,7 +33,9 @@ internal enum YamlNodeFlags : uint8
 	/// mResolution holds the scalar's resolution.
 	Resolved = 4,
 	/// Made by a mutation: not read, so no position.
-	New = 8
+	New = 8,
+	/// A mapping with a merge key `<<` (YamlReadConfig.MergeKeys): lookups see the merged entries.
+	Merge = 16
 }
 
 /// A node: tree links (FormatCore's Tree), what was written (kind, style, tag, anchor, text), and the
@@ -535,6 +537,7 @@ public class YamlDocument
 		let config = reader.Config;
 		mBuild.mCollect = config.CollectErrors;
 		StartCapture(config.PreserveStyle && reader.InputText.Ptr != null);
+		mMergeKeys = config.MergeKeys;
 		YamlEvent first;
 		switch (reader.Next())
 		{
@@ -601,6 +604,10 @@ public class YamlDocument
 				if (mSpans != null)
 					CaptureEnd(reader, id);
 				Completed(id);
+				if (mNodes[id].mFlags.HasFlag(.Merge))
+					Try!(CheckMerges(reader, id));
+				if (mNodes[id].mTag != 0)
+					Try!(CheckCollectionTag(reader, id));
 			case .Scalar:
 				uint32 id = AddNode(reader, .Scalar);
 				Try!(Attach(reader, id));
@@ -711,6 +718,9 @@ public class YamlDocument
 		uint32 parent = mBuild.mOpen.Back;
 		YamlTree.LinkLastFresh(mNodes.Ptr, parent, id);
 		ref YamlNodeRecord parentRecord = ref mNodes[parent];
+		// A merge key marks its mapping (its value is checked once complete: CheckMerge)
+		if (mNodes[id].mLength == 2 && mMergeKeys && parentRecord.mKind == .Mapping && (parentRecord.mCount & 1) == 1 && IsMergeKey(id))
+			parentRecord.mFlags |= .Merge;
 		if (parentRecord.mKind != .Mapping || mBuild.mDuplicates == .KeepAll)
 			return .Ok;
 		let keys = mBuild.mKeySets[mBuild.mOpenMappings - 1];

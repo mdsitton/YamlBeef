@@ -6,18 +6,19 @@ Last reviewed: 2026-10-04.
 
 | Check | Expected result |
 |-------|-----------------|
-| `beefbuild -test` (Debug checks) | 60/60 pass |
-| `beefbuild -test -config=TestRelease` (Release settings) | 60/60 pass |
-| `bash ./test-leaks.sh` | 60/60 under LeakSanitizer, no leaks |
-| `bash ./win-test.sh` | 60/60 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
+| `beefbuild -test` (Debug checks) | 75/75 pass |
+| `beefbuild -test -config=TestRelease` (Release settings) | 75/75 pass |
+| `bash ./test-leaks.sh` | 75/75 under LeakSanitizer, no leaks |
+| `bash ./win-test.sh` | 75/75 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
+| `bash ./test-codegen.sh` (vendored from FormatCore) | 14/14 `[YamlObject]` fixtures in `tests/codegen`: 5 build, 9 stop with their message |
 | FormatCore's `tools/sync.sh <this repository> --check` | The vendored copies and AGENTS.md's shared block match FormatCore |
 | `bash ./test-yaml-suite.sh` (Debug and `BIN=./build/Release_Linux64/YamlTester/YamlTester`) | 402/402 in `events`, `stream1`, `stream16`, `document-events`, `document-stream16`, `collect`, `stream-collect`, `document-collect` (308 valid cases' events byte for byte; error cases' events balanced) and `json` (279/279 `in.json` equal); `emit` and `canonical` 308/308 (the output reads back to the same events up to styles, and the same data and JSON), `parse-out` 306/308 (4ABK's and DK95/07's suite files write `null` for an empty scalar: `tests/expected-failures.txt`), `preserve` 308/308 byte for byte; 94 error cases rejected with their golden first line (`tests/errors/`) in every mode; empty `tests/suites-skip.txt`; 15/94 error cases print other events before the error than the reference parser (informational) |
 | `bash ./test-yaml-schema.sh` (both binaries) | yaml-test-schema: core 245 valid + 42 error, json 203 + 84, failsafe 191 + 96, yaml11 272 + 15 entries; one expected mismatch (`tests/schema-expected.txt`: the data contradicts itself on json `!!float 3.3e+3`) |
-| `bash ./test-yaml-corpus.sh` (both binaries) | 5,319 files: the 2 invalid ones rejected, the 6 with duplicate keys rejected by documents, stream, collect and memory reads identical, PreserveStyle writes every file back byte for byte, `-emit` and `-emit -canonical` read back to the same events and JSON, documents print the reader's events, 7 files not representable as JSON (`{{placeholder}}` flow-mapping keys) |
+| `bash ./test-yaml-corpus.sh` (both binaries) | 5,319 files: the 2 invalid ones rejected, the 6 with duplicate keys rejected by documents, Prometheus's `labelmap.bad.yml` (`!!binary` that is not base64) an InvalidValue in JSON output, stream, collect and memory reads identical, PreserveStyle writes every file back byte for byte, `-emit` and `-emit -canonical` read back to the same events and JSON, documents print the reader's events, 7 files not representable as JSON (`{{placeholder}}` flow-mapping keys) |
 | `bash ./test-yaml-fuzz.sh` (Debug with seed 1, Release with `BIN=… bash ./test-yaml-fuzz.sh 2`) | 1,527 mutants of the suite and a corpus sample each: no crash or timeout, balanced events, memory and 1-byte streams agree, the first collected error is the plain read's |
 | `bash ./test-yaml-edits.sh` (both binaries) | 4,592 runs (574 files: every valid suite case and every 20th corpus file, seeds 1–8): random edits with PreserveStyle (comments included) read back to the edited document; 16 seeds (9,184 runs) also passed |
 | `tests/fetch-suites.sh` | yaml-test-suite data-2022-01-17 (402 cases) and source, yaml-spec, yaml-test-schema, nine corpora (5,319 files), pinned |
-| `bench/compare/run.sh` | 25 implementations across eight tracks (`docs/plan.md` §2.3); first run 2026-10-03, 47 slow-library cells `~`; glaze added by `ONLY` reruns under high load (its figures vary up to 2×); YamlBeef's events, tree and suite columns by `ONLY='YamlBeef.*'` (2026-10-04, load average 17.5–18.4, 0 cells `~`), its emit, roundtrip and preserve columns likewise (2026-10-05, load average 19.5, 0 cells `~`); build the harness with `bash bench/compare/build.sh beef` |
+| `bench/compare/run.sh` | 25 implementations across eight tracks (`docs/plan.md` §2.3); first run 2026-10-03, 47 slow-library cells `~`; glaze added by `ONLY` reruns under high load (its figures vary up to 2×); YamlBeef's events, tree and suite columns by `ONLY='YamlBeef.*'` (2026-10-04, load average 17.5–18.4, 0 cells `~`), its emit, roundtrip and preserve columns likewise (2026-10-05, load average 19.5, 0 cells `~`), its typed column (2026-10-05, load average 35, 0 cells `~`); build the harness with `bash bench/compare/build.sh beef` |
 | `bash bench/instructions.sh` (after `build.sh beef`) | Instructions per input byte of the harness's events, stream and tree passes (the table below); compare before and after every reader or document change |
 
 `beefbuild -test` does not rebuild `YamlTester`: run `beefbuild` (and `beefbuild -config=Release`) before
@@ -55,6 +56,14 @@ multidoc and deep; 250 MB/s or more on k8s, openapi, helm, workflows and text. T
 libyaml's document on every input (2.1–4.4×) and ahead of rapidyaml's tree on 10 of 14 (behind on ansible,
 workflows, anchors and small). Every YamlBeef cell keeps every check on (duplicate keys, the 1024
 rule, tabs, depth).
+
+Typed (phases 6–7, deployments, `TRACKS=typed ONLY='YamlBeef.*'`): YamlBeef [YamlObject] 48.2 MB/s at
+load average 33 (54.1 at 35 before phase 7's merge-aware entries); the others' column, from 2026-10-03
+at load about 6: rapidyaml 119.7, glaze 77.0, serde_yaml 31.6, Jackson 24.5. Back to back with
+rapidyaml's typed pass, YamlBeef read 83.6 MB/s against 75.4 at a lower load (phase 6), and 48.8 against
+65.4 at load 33 (phase 7); the check lines are identical. The typed pass costs 116 instructions per
+input byte, against about 70 for the tree it reads from (open item S4). Worth a rerun on a calmer
+machine before comparing.
 
 Writing (phase 5; `TRACKS='emit roundtrip preserve' ONLY='YamlBeef.*' bash run.sh`, load average 19.5,
 0 cells `~`; the others from earlier runs):
@@ -121,6 +130,9 @@ Phase 5 (each event's source range for PreserveStyle; the document's capture bra
 4–5% across the inputs. The two range stores alone measured as nothing: the cost is the event record
 growing from 40 to 48 bytes (open item S1).
 
+Phases 6 and 7 (merge-key flagging per key, merge values and standard collection tags checked when a
+collection ends), k8s tree 34.68 → 35.37 (2%); events unchanged.
+
 Phase 4: 1–2% on the whole: the gated checks per step and node. The memory cursor itself costs nothing (measured with
 the plain `ByteCursor` swapped back: identical counts). The `small` stream column (a batch of 1,000
 small files, one stream each) pays a per-stream setup of the transcoding stream cursor (open item S2).
@@ -136,13 +148,16 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 | Phase 3: speed: the benchmark's YamlBeef columns (events, tree, suite), `bench/instructions.sh`, the reader's and document's fast paths (`docs/architecture.md` §3 Speed, §4 Building fast) | Done (2026-10-04) |
 | Phase 4: UTF-16/32 (FormatCore 0.1.3's first-character detection), positions (`YamlNode.TryGetPosition`, `YamlReadConfig.Positions` for streams), limits (`MaxDocuments`, `MaxNodes`, `MaxScalarBytes`, `YamlReadConfig.Untrusted`), collect-errors (`CollectErrors`, `MaxErrors`, `YamlDocument.Errors`, `YamlStream.Errors`), `test-yaml-fuzz.sh` (`docs/architecture.md` §3 Encodings, Limits, Collect-errors; §4 Positions) | Done (2026-10-04) |
 | Phase 5: `YamlWriter` and normalized `Write`, PreserveStyle (byte for byte, edits spliced in), the mutation API, comments; suite modes emit, canonical, parse-out, preserve; `test-yaml-edits.sh`; the benchmark's emit, roundtrip and preserve columns (`docs/architecture.md` §5) | Done (2026-10-04) |
-| Phases 6–7 | Planned: `docs/plan.md` §6 |
+| Phase 6: `[YamlObject]` on FormatCore's Planner (`YamlSerializer`, `YamlBind`, converters, naming, Strict, OmitNulls, aliases copied within the budget), the codegen fixtures, the benchmark's typed column (`docs/architecture.md` §6) | Done (2026-10-05) |
+| Phase 7: merge keys (`MergeKeys`, applied in lookups, JSON and typed reads), lenient mode (`Lenient`), YAML 1.1's `!!timestamp`, `!!binary`, `!!set`, `!!omap`, `!!pairs` (`docs/architecture.md` §7) | Done (2026-10-05) |
 
 ## Open items
 
 | ID | Item | Size |
 |----|------|------|
-| P6 | Phase 6: `[YamlObject]` typed mapping on FormatCore.Mapping, the typed benchmark track (`plan.md` §6) | L |
+| T1 | Typed mapping: no polymorphism (JsonBeef's Discriminator), no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays, no `YamlTimestamp` or binary fields | M |
+| L1 | Lenient mode covers under-indented closing brackets only; tabs where libyaml takes them and other PyYAML habits (plan §9 Q7) are still errors | S |
+| S4 | Typed reads: 116 instructions per byte on deployments over the tree's ~70: each key goes through a string `switch` (sequential compares; JsonBeef switches on the length first), each value through `YamlBind` (alias resolution, the schema's resolution, a Result), each mapping through `YamlBind.Entries` | M |
 | S3 | Emitter speed: 75–206 MB/s of output against rapidyaml's 478–1760; `YamlWriter` builds each token in a scope String and checks every scalar character by character (CanBePlain, IsRetyped through the resolver) | M |
 | E1 | Emitter: no line width (long strings are never folded; plan §4.4 lists a configurable width) and no `%TAG` handles for output; the yaml-test-schema "dumped" column is not checked (the writer keeps a value's text, `0x1F` stays `0x1F`) | S |
 | E2 | PreserveStyle: UTF-16/32 input is written back as UTF-8; an edit that removes an anchor some alias uses leaves the alias dangling (the output then fails to read); `SetAlias` needs the target before the alias in the document | S |
@@ -152,7 +167,6 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 | C1 | Collect-errors' recovery is by line: a second error on an error's line is not reported, and a sequence entry that failed is left out rather than given an empty node. Recovery in long flow collections spread over lines closes them at the first error (later lines then report indentation errors) | S |
 | D2 | `DuplicateKeys = LastWins/FirstWins` remove the dropped entry; an anchor inside it stays defined for later aliases, which then refer to a removed node (invalid handle) | S |
 | D3 | Collection keys are equal only to themselves (the same node through an alias); structural comparison of collection keys (`? [a]` twice) is not done (spec-reference §9: "only when enabled, cost") | S |
-| M1 | Merge keys `<<` (`plan.md` §9 Q1): not applied anywhere yet; the document keeps them as written (phase 7 unless wanted earlier) | M |
 | Q | Open questions for the author (`plan.md` §9); the choices made are below | — |
 
 ### Choices made, for the author to confirm
@@ -177,5 +191,10 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 | Positions | Nodes keep byte offsets; a document read from text finds line and column on demand (no read cost). A stream keeps no text: `YamlReadConfig.Positions` (off by default) records each node's position as it is read | Phase 4 default, to confirm |
 | Emitter defaults (§9 Q4) | Block style, empty collections `[]`/`{}`; 2-space indentation (`Indent`), sequences under a key flush (`key:\n- a`, the Kubernetes style; `IndentSequences` indents them); compact `- k: v` and `- - a`; plain when it reads back as the same string and neither Core nor YAML 1.1 retypes it (`yes`, `0123`, `1_000`, `1:20`, dates, `<<`, `=` are quoted), else a literal block for several lines without trailing blanks, else single quotes for one printable line without tabs (`Quotes = .Double` for double), else double quotes with escapes; no line folding (no width option yet); `---` for the second and later documents and an empty root; floats set by `SetDouble` as `1.0`, `1.0e+21` | Phase 5 default, to confirm |
 | Comments (§9 Q8) | Only in documents read with PreserveStyle (eemeli's ownership: the own-line comments right above an entry, the comment at the end of the line where it ends); no Comment events from the reader | Phase 5 default, to confirm |
+| Typed reads of aliases (§9 Q6) | Copies, each charged to MaxAliasExpansion (the same budget as JSON output); an alias inside its own target is CyclicAlias. Shared references would need an ownership mode FormatCore lacks | Phase 6 default, to confirm |
+| Merge keys (§9 Q1) | `YamlReadConfig.MergeKeys` on by default: a plain `<<` (untagged or `!!merge`) merges its mapping or sequence of mappings in lookups, JSON output and typed reads (explicit keys win, earlier sources win, nested merges apply, merged pairs count against the alias budget); the document, writing and PreserveStyle keep `<<` as written; a `<<` whose value is not mergeable is an InvalidValue error; a quoted `"<<"` is an ordinary key; off, `<<` is an ordinary key | Phase 7 default, to confirm |
+| Lenient mode (§9 Q7) | `YamlReadConfig.Lenient` off by default; on, a flow collection's closing bracket at the parent's column is read with an `UnderIndentedFlow` warning | Phase 7 default, to confirm |
+| YAML 1.1 types | `!!timestamp` and `!!binary` resolve (and are checked) by their tags in every schema, timestamps also implicitly under Yaml11; `!!set`, `!!omap`, `!!pairs`, `!!map`, `!!seq` are checked for their shape; JSON writes timestamps and binary as their text; `YamlNode.TryGetTimestamp`, `TryGetBinary` | Phase 7 |
+| Typed scalars | A String field takes the scalar's text as written (`NO`, `1.10`, `yes`, `0x1F` stay text; quoted or plain alike), a null (empty, `~`, `null`) leaves it null; bool, integer and float fields take what the document's schema resolves (`yes` is a bool only under YAML 1.1, `0x1F` is 31); field names as declared by default (`Naming`); unknown keys skipped unless Strict; nulls written as `null` unless OmitNulls | Phase 6 default, to confirm |
 | PreserveStyle edits | A changed node keeps its quotes or block style when it can, else the writer's choice; added entries take the column of the entry before them (or after); a removed entry takes its lines and the comments right above it; a single-pair flow mapping (`[a: b]`) that gets entries is written `{...}`; an emptied block collection becomes `[]`/`{}`; a changed node's separator is rewritten after a tab or a line break | Phase 5 |
 | UTF-16/32 errors in memory and streams | Memory decodes the whole input before the first event, so an encoding error (an odd last byte) comes first; a stream decodes as it reads and reports it where it is found. The errors are the same | Phase 4 |

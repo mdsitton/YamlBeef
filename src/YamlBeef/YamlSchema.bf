@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using FormatCore;
 using internal FormatCore;
 using internal YamlBeef;
@@ -44,7 +45,32 @@ public enum YamlValueType : uint8
 	/// @brief A sequence (whatever its tag).
 	Sequence,
 	/// @brief A mapping (whatever its tag).
-	Mapping
+	Mapping,
+	/// @brief `!!timestamp` (YAML 1.1): a date (`2001-12-14`) or a date and time (`2001-12-14 21:59:43.10
+	/// -5`): `YamlNode.TryGetTimestamp`. Implicit under YamlSchema.Yaml11 only, else by its tag.
+	Timestamp,
+	/// @brief `!!binary` (YAML 1.1): base64 text, white space ignored: `YamlNode.TryGetBinary`.
+	Binary
+}
+
+/// @brief A YAML 1.1 timestamp's fields (`!!timestamp`): a date, or a date and time with an optional
+/// fraction and zone.
+public struct YamlTimestamp
+{
+	public int32 Year;
+	public int32 Month;
+	public int32 Day;
+	/// @brief Whether there is a time of day (else the date alone).
+	public bool HasTime;
+	public int32 Hour;
+	public int32 Minute;
+	public int32 Second;
+	/// @brief The fraction of the second, in nanoseconds (digits beyond nine dropped).
+	public int32 Nanosecond;
+	/// @brief Whether a zone was given (`Z`, `-5`, `+05:30`); none means local time.
+	public bool HasZone;
+	/// @brief The zone's offset from UTC in minutes (`-5` is -300).
+	public int32 OffsetMinutes;
 }
 
 /// @brief What an integer holds.
@@ -118,10 +144,152 @@ internal static class YamlResolver
 			default: valid = TryFloat(text, schema, out result);
 			}
 			return valid ? result : .Of(.Invalid);
-		case "seq", "map":
+		case "seq", "map", "set", "omap", "pairs":
 			return .Of(.Invalid);
+		case "timestamp":
+			return TryTimestamp(text, ?) ? .Of(.Timestamp) : .Of(.Invalid);
+		case "binary":
+			return IsBase64(text) ? .Of(.Binary) : .Of(.Invalid);
 		default:
 			return .Of(.String);
+		}
+	}
+
+	[Inline]
+	static bool Digits(StringView text, ref int p, int min, int max, out int32 value)
+	{
+		value = 0;
+		int start = p;
+		while (p < text.Length && p - start < max && text[p].IsDigit)
+			value = value * 10 + (text[p++] - '0');
+		return p - start >= min;
+	}
+
+	/// A YAML 1.1 timestamp (yaml.org/type/timestamp): `yyyy-mm-dd`, or `yyyy-m-d` then `T`, `t` or
+	/// blanks, `h:mm:ss`, an optional fraction, then optionally blanks and `Z` or `±h[:mm]`.
+	public static bool TryTimestamp(StringView text, out YamlTimestamp value)
+	{
+		value = default;
+		int p = 0;
+		if (!Digits(text, ref p, 4, 4, out value.Year) || p >= text.Length || text[p++] != '-')
+			return false;
+		int monthStart = p;
+		if (!Digits(text, ref p, 1, 2, out value.Month) || p >= text.Length || text[p++] != '-')
+			return false;
+		int dayStart = p;
+		if (!Digits(text, ref p, 1, 2, out value.Day))
+			return false;
+		bool shortForm = dayStart - monthStart == 3 && p - dayStart == 2;
+		if (value.Month < 1 || value.Month > 12 || value.Day < 1 || value.Day > DaysIn(value.Year, value.Month))
+			return false;
+		if (p == text.Length)
+			return shortForm;
+		// The time: after `T`, `t` or blanks
+		if (text[p] == 'T' || text[p] == 't')
+			p++;
+		else
+		{
+			int blanks = p;
+			while (p < text.Length && (text[p] == ' ' || text[p] == '\t'))
+				p++;
+			if (p == blanks)
+				return false;
+		}
+		value.HasTime = true;
+		if (!Digits(text, ref p, 1, 2, out value.Hour) || p >= text.Length || text[p++] != ':' || !Digits(text, ref p, 2, 2, out value.Minute) ||
+			p >= text.Length || text[p++] != ':' || !Digits(text, ref p, 2, 2, out value.Second))
+			return false;
+		if (value.Hour > 23 || value.Minute > 59 || value.Second > 60)
+			return false;
+		if (p < text.Length && text[p] == '.')
+		{
+			p++;
+			int32 scale = 100000000;
+			while (p < text.Length && text[p].IsDigit)
+			{
+				value.Nanosecond += (text[p++] - '0') * scale;
+				scale /= 10;
+			}
+		}
+		while (p < text.Length && (text[p] == ' ' || text[p] == '\t'))
+			p++;
+		if (p == text.Length)
+			return true;
+		value.HasZone = true;
+		if (text[p] == 'Z')
+			return p + 1 == text.Length;
+		if (text[p] != '+' && text[p] != '-')
+			return false;
+		int sign = text[p++] == '-' ? -1 : 1;
+		if (!Digits(text, ref p, 1, 2, let hours))
+			return false;
+		int32 minutes = 0;
+		if (p < text.Length && text[p] == ':')
+		{
+			p++;
+			if (!Digits(text, ref p, 2, 2, out minutes))
+				return false;
+		}
+		value.OffsetMinutes = (int32)(sign * (hours * 60 + minutes));
+		return p == text.Length && hours <= 23 && minutes <= 59;
+	}
+
+	static int DaysIn(int year, int month)
+	{
+		switch (month)
+		{
+		case 2: return (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) ? 29 : 28;
+		case 4, 6, 9, 11: return 30;
+		default: return 31;
+		}
+	}
+
+	/// Whether `text` is base64 (yaml.org/type/binary): its characters, white space ignored, a length
+	/// that is a multiple of four, `=` only as padding at the end.
+	public static bool IsBase64(StringView text)
+	{
+		int count = 0;
+		int padding = 0;
+		for (let c in text)
+		{
+			if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+				continue;
+			if (c == '=')
+				padding++;
+			else if (padding > 0 || !(c.IsLetterOrDigit && (uint8)c < 0x80 || c == '+' || c == '/'))
+				return false;
+			count++;
+		}
+		return count % 4 == 0 && padding <= 2;
+	}
+
+	/// Decodes base64 `text` (IsBase64) into `output`.
+	public static void DecodeBase64(StringView text, List<uint8> output)
+	{
+		uint32 bits = 0;
+		int count = 0;
+		for (let c in text)
+		{
+			int value;
+			if (c >= 'A' && c <= 'Z')
+				value = c - 'A';
+			else if (c >= 'a' && c <= 'z')
+				value = c - 'a' + 26;
+			else if (c >= '0' && c <= '9')
+				value = c - '0' + 52;
+			else if (c == '+')
+				value = 62;
+			else if (c == '/')
+				value = 63;
+			else
+				continue;
+			bits = (bits << 6) | (uint32)value;
+			count += 6;
+			if (count >= 8)
+			{
+				count -= 8;
+				output.Add((uint8)(bits >> count));
+			}
 		}
 	}
 
@@ -140,6 +308,9 @@ internal static class YamlResolver
 		{
 			if (TryInt(text, schema, out result) || TryFloat(text, schema, out result))
 				return result;
+			// YAML 1.1 dates and times
+			if (schema == .Yaml11 && text.Length >= 8 && TryTimestamp(text, ?))
+				return .Of(.Timestamp);
 			return .Of(.String);
 		}
 		if (text.Length <= 5 && (c == '~' || c == 'n' || c == 'N' || c == 't' || c == 'T' || c == 'f' || c == 'F' || c == 'y' ||

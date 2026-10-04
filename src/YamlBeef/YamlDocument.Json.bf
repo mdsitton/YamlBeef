@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using FormatCore;
 using internal FormatCore;
 using internal YamlBeef;
@@ -16,16 +17,41 @@ extension YamlDocument
 		public bool mFirst;
 		/// Reached through an alias: what is written here counts against the alias budget.
 		public bool mAliased;
+		/// A mapping with merge keys: its effective entries are the pool's from mPoolNext to mPoolEnd
+		/// (mPoolNext -1: not merged, its children are walked).
+		public int32 mPoolNext;
+		public int32 mPoolEnd;
+		public int32 mPoolStart;
 	}
 
 	/// The alias budget of MaxAliasExpansion (0: automatic, -1: none).
-	int AliasBudget()
+	internal int AliasBudget()
 	{
 		if (mMaxAliasExpansion < 0)
 			return int.MaxValue;
 		if (mMaxAliasExpansion > 0)
 			return mMaxAliasExpansion;
 		return Math.Max(10000, 10 * NodeCount);
+	}
+
+	/// Nodes copied through aliases by the current typed read (YamlSerializer), against AliasBudget.
+	int mTypedExpanded;
+
+	/// A typed read starts: nothing copied yet.
+	internal void StartTypedRead()
+	{
+		mTypedExpanded = 0;
+	}
+
+	/// A typed read copies the subtree at `target` through an alias. @return Whether the alias budget
+	/// still holds.
+	internal bool ChargeAlias(uint32 target)
+	{
+		int count = 0;
+		for (uint32 id = target; id != 0; id = YamlTree.NextPreorder(mNodes.Ptr, target, id, true))
+			count++;
+		mTypedExpanded += count;
+		return mTypedExpanded <= AliasBudget();
 	}
 
 	/// @brief Append the document's data as compact JSON: scalars resolved under the document's schema
@@ -46,6 +72,8 @@ extension YamlDocument
 		int budget = AliasBudget();
 		int expanded = 0;
 		let stack = scope GrowList<JsonFrame>();
+		// Merge keys: the effective entries of the open merged mappings
+		let pool = scope List<(uint32 key, uint32 value, bool merged)>();
 		uint32 node = mRoot;
 		bool aliased = false;
 		while (true)
@@ -76,6 +104,16 @@ extension YamlDocument
 				frame.mMapping = mapping;
 				frame.mFirst = true;
 				frame.mAliased = aliased;
+				frame.mPoolNext = -1;
+				frame.mPoolEnd = -1;
+				frame.mPoolStart = 0;
+				if (mapping && record.mFlags.HasFlag(.Merge))
+				{
+					frame.mPoolStart = (int32)pool.Count;
+					frame.mPoolNext = frame.mPoolStart;
+					Try!(MergedEntries(node, pool));
+					frame.mPoolEnd = (int32)pool.Count;
+				}
 				stack.Add(frame);
 			default:
 				Try!(WriteJsonScalar(node, output));
@@ -85,6 +123,33 @@ extension YamlDocument
 			while (!stack.IsEmpty)
 			{
 				ref JsonFrame frame = ref stack.Back;
+				if (frame.mPoolNext >= 0)
+				{
+					// A merged mapping: its effective entries (merged pairs count as copied through aliases)
+					if (frame.mPoolNext >= frame.mPoolEnd)
+					{
+						output.Append('}');
+						// (Inner frames' entries came after this one's and are gone already)
+						pool.Count = frame.mPoolStart;
+						stack.PopBack();
+						continue;
+					}
+					if (!frame.mFirst)
+						output.Append(',');
+					frame.mFirst = false;
+					let entry = pool[frame.mPoolNext++];
+					uint32 key = Follow(entry.key);
+					if (mNodes[key].mKind != .Scalar)
+						return .Err(JsonError(.NotRepresentable, "A collection as a mapping key cannot be written as JSON", entry.key));
+					bool counted = frame.mAliased || entry.merged;
+					if (counted && ++expanded > budget)
+						return .Err(JsonError(.ResourceLimitExceeded, scope $"Aliases expand to more than MaxAliasExpansion ({budget}) nodes", entry.key));
+					AppendJsonString(mNodes[key].Text, output);
+					output.Append(':');
+					node = entry.value;
+					aliased = counted;
+					break;
+				}
 				if (frame.mNext == 0)
 				{
 					output.Append(frame.mMapping ? '}' : ']');
@@ -149,7 +214,8 @@ extension YamlDocument
 				output.Append(value > 0 ? "\".inf\"" : "\"-.inf\"");
 			else
 				ShortestDouble.Append(output, value, FloatLayout.JsonPlain);
-		case .String:
+		case .String, .Timestamp, .Binary:
+			// (A timestamp or base64 data as its text)
 			AppendJsonString(mNodes[id].Text, output);
 		default:
 			let tag = mNodes[id].mTag != 0 ? mNames[mNodes[id].mTag] : "";

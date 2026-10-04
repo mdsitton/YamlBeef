@@ -20,6 +20,7 @@ namespace YamlTester;
 /// N bytes through an N-byte buffer (raised to the reader's minimum of 16), with any mode.
 /// Options: -schema core|json|failsafe|yaml11, -dup error|last|first|keep, -max-depth N,
 /// -max-alias-expansion N, -warnings (print each warning to stderr as `warning: line:column: message`),
+/// -lenient (YamlReadConfig.Lenient), -no-merge (YamlReadConfig.MergeKeys off),
 /// -emit (the reader's events through YamlWriter, styles kept), -emit -canonical (the documents written
 /// normalized), -emit -preserve (the documents read with PreserveStyle and written back: the input),
 /// -collect (YamlReadConfig.CollectErrors: every error to stderr, the first first, the read going on; the
@@ -69,6 +70,12 @@ class Program
 				continue;
 			case "-preserve":
 				config.PreserveStyle = true;
+				continue;
+			case "-lenient":
+				config.Lenient = true;
+				continue;
+			case "-no-merge":
+				config.MergeKeys = false;
 				continue;
 			case "-warnings":
 				warnings = true;

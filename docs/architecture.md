@@ -12,7 +12,8 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
   aliases kept as references, duplicate keys checked as values, scalars resolved under the Core, JSON,
   failsafe or YAML 1.1 schema; **JSON output**; the **emitter** (`YamlWriter`, documents written
   normalized); **PreserveStyle** (an unchanged document written back byte for byte, edits spliced in);
-  and the **mutation** API. Typed mapping is a later phase of `plan.md` §6.
+  the **mutation** API; **typed mapping** (`[YamlObject]` on FormatCore's mapping framework); and the
+  extras: merge keys, a lenient mode, YAML 1.1's timestamps, binary data and ordered collections.
 - **Strict and complete.** Everything is checked as it is read: UTF-8, which characters are allowed
   where, indentation and tabs, implicit keys (one line, at most 1024 characters), escapes, block scalar
   headers and indentation, directives and tag handles. The first error stops the read with a located
@@ -47,13 +48,20 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 | `YamlWriter.bf` | `YamlWriter` (the event writer, its fragment mode for edits), `YamlWriteStyle`, `YamlWriteOptions`, `YamlQuoteStyle`, the scalar analysis |
 | `YamlDocument.Write.bf` | `Write`: the normalized walk through YamlWriter, or PreserveStyle's splicing; `YamlStream.Write` |
 | `YamlDocument.Style.bf` | PreserveStyle: node spans, dirty marks, logical ends, removal ranges, comments, the splices |
+| `YamlObjectAttribute.bf` | `[YamlObject]` and the field attributes, `IYamlSerializable`, `IYamlConverter<T>`, `YamlNaming` |
+| `YamlSerializerCodeGen.bf` | `YamlMapping` (FormatCore's `IMappingFormat`) and the generator of YamlRead/YamlWrite |
+| `YamlBind.bf` | What generated code calls: values read from nodes (aliases copied, within the budget), errors with paths, values written |
+| `YamlSerializer.bf` | The typed API: Read, ReadAll, ReadFile, Write, WriteFile |
+| `YamlDocument.Merge.bf` | Merge keys (`MergedEntries`, `YamlMergedEntries`) and the checks of standard collection tags |
 | `YamlSchema.bf` | `YamlSchema`, `YamlValueType`, `YamlIntKind`; `YamlResolver`: the four schemas' rules |
 
 Tests are in `src/YamlBeef/tests/`: `YamlEdgeCaseTests` (spec-reference §15's reader cases the suite
 lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree),
 `YamlDocumentTests` (values, schemas, duplicate keys, aliases, cycles, the alias budget),
 `YamlLimitsTests` (limits, positions, collect-errors), `YamlWriterTests` (quoting, layout, options),
-`YamlPreserveTests` (edits, comments, streams, handles), with `YamlTestUtil`. `YamlTester/src/` is the CLI
+`YamlPreserveTests` (edits, comments, streams, handles), `YamlObjectTests` (typed reading and writing),
+`YamlExtrasTests` (merge keys, lenient mode, YAML 1.1 types),
+with `YamlTestUtil`; `tests/codegen` holds the generator's build-time fixtures. `YamlTester/src/` is the CLI
 (`SchemaTest.bf`: the yaml-test-schema check; `MutateTest.bf`: `-mutate`); `test-yaml-suite.sh`,
 `test-yaml-schema.sh`, `test-yaml-corpus.sh`, `test-yaml-fuzz.sh` and `test-yaml-edits.sh` the scripts,
 with `tests/tools/yaml-json-compare.py`, `yaml-mutate.py` and `yaml-events-normalize.py`.
@@ -404,3 +412,86 @@ New nodes are empty (null) until set. Removed nodes stay in the table, marked; h
 document's generation, so a read or Clear invalidates them. Comments (PreserveStyle only):
 `TryGetCommentBefore`/`SetCommentBefore` for the own-line comments above an entry, and
 `TryGetComment`/`SetComment` for the comment at the end of the line where it ends.
+
+## 6. Typed mapping
+
+`[YamlObject]` is the first production format on FormatCore's `Planner<TFormat>`; the siblings keep
+their own planners. `YamlMapping : IMappingFormat` gives the planner YAML's parts:
+
+- the levels and the field attributes (`[YamlName]`, `[YamlAlias]`, `[YamlIgnore]`, `[YamlRequired]`,
+  `[YamlUseConverter]`);
+- converters registered with `[YamlConverter]`;
+- one place for key names, so collisions are build errors;
+- `Nullable` only of value types.
+
+`YamlSerializerCodeGen` emits `YamlRead(YamlNode, ITypedAllocator)` and `YamlWrite(YamlWriter)`. The
+signatures are emitted in ApplyToType and the bodies in the mixin stage, through `MappingDriver`, as the
+toy format does. Their shapes:
+
+- **YamlRead** is one pass over the mapping's entries with a `switch` on the key (no lookup per field).
+  A `_seen` flag per required field gives MissingValue after the pass; Strict sends unknown keys to
+  UnknownKey. Values go through `YamlBind`.
+- **YamlWrite** writes events, `null` for nulls (OmitNulls leaves those fields out).
+
+Reading goes through a YamlDocument, not events, so the document's rules hold:
+
+- the schema resolves scalars (a bool field takes `yes` only under YAML 1.1);
+- duplicate keys are rejected;
+- the limits apply;
+- every error has a line and column, plus the path from `ParseError.PrependPath` (`/servers/1/port`).
+
+Values:
+
+- **A String field** takes the scalar's text as written (`NO`, `1.10`, `yes` stay text), except a null
+  (empty, `~`, `null`), which leaves it null.
+- **Aliases are copied** (plan §9 Q6), since FormatCore's ownership has one owner per object.
+  `YamlBind.Resolve` charges each copy's nodes to the document's alias budget (MaxAliasExpansion,
+  counted per typed read) and reports an alias inside its own target as CyclicAlias.
+
+`YamlSerializer` is the API: `Read` (text, node, struct or class), `ReadAll` (every document of a stream
+into a list: the benchmark's Deployments), `ReadFile`, `Write`, `WriteFile`.
+
+The build-time checks are FormatCore's codegen fixtures in `tests/codegen` (`test-codegen.sh`,
+vendored): positive controls, the converter registered beside a second project (`Other`), and the
+errors (unsupported, duplicate and colliding names, bad dictionary keys, two converters, abstract
+fields, Nullable of a class, control characters).
+
+## 7. Extras
+
+### Merge keys
+
+With `YamlReadConfig.MergeKeys` (on by default, plan §9 Q1), the builder flags a mapping whose key is
+a plain `<<` (untagged or `!!merge`). One length test per node keeps that check cheap. When a flagged
+mapping ends, its merge values are checked: a mapping, an alias of one, or a sequence of them, else
+InvalidValue.
+
+The document keeps `<<` as written: `Entries`, `Count`, writing and PreserveStyle see it.
+`MergedEntries` gives the effective entries, which lookups (`node["key"]`), `WriteJson` (a pool of
+entries per open merged mapping) and typed reads (`YamlBind.Entries`) use:
+
+- the mapping's own entries in order, each `<<` replaced by the entries it brings;
+- explicit keys win wherever they are; among merged ones, earlier sources win;
+- keys compare as values (as the duplicate check does);
+- nested merges apply;
+- a mapping that merges itself is CyclicAlias.
+
+Merged pairs count against the alias budget in JSON output and typed reads.
+
+### Lenient mode
+
+`YamlReadConfig.Lenient` accepts, with an `UnderIndentedFlow` warning, a flow collection's closing
+bracket indented less than its lines must be (`args: [\n  "--x"\n]`), which libyaml and PyYAML read.
+Everything else stays strict.
+
+### YAML 1.1 types
+
+`!!timestamp` and `!!binary` resolve to their own types (`YamlValueType.Timestamp`, `Binary`) when
+valid, else Invalid. Timestamps are also resolved implicitly under `YamlSchema.Yaml11`. Their
+accessors are `YamlNode.TryGetTimestamp` (`YamlTimestamp`: date, time, fraction, zone) and
+`TryGetBinary`. Collections with a standard tag are checked for their shape when they end:
+
+- `!!map` must be a mapping and `!!seq` a sequence;
+- `!!set` must be a mapping with null values;
+- `!!omap` and `!!pairs` must be sequences of one-pair mappings, `!!omap`'s keys distinct.
+
+JSON output writes timestamps and binary data as their text. No tag ever selects a Beef type.

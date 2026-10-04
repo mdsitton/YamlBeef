@@ -34,6 +34,12 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 Partial rerun on 2026-10-04 (ONLY='YamlBeef.*', inputs: k8s openapi helm compose ansible workflows config flow text anchors multidoc deep small deployments; tracks: emit roundtrip preserve; load average 19.37 at
 the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 
+Partial rerun on 2026-10-04 (ONLY='YamlBeef.*', inputs: k8s openapi helm compose ansible workflows config flow text anchors multidoc deep small deployments; tracks: typed; load average 35.59 at
+the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
+
+Partial rerun on 2026-10-04 (ONLY='YamlBeef.*', inputs: k8s openapi helm compose ansible workflows config flow text anchors multidoc deep small deployments; tracks: typed; load average 32.80 at
+the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
+
 ## 1. Events: syntax only, every event, no objects
 
 ### Events: MB/s
@@ -202,17 +208,17 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 
 ### Typed: MB/s
 
-| input | rapidyaml | yaml-cpp convert | glaze | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C++ | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# |
-| deployments | 119.7 | 7.40 | 77.0 | 31.6 | 14.6 | 12.6 | 12.0 | 6.10 | 15.7 | 24.5 | 8.90 |
+| input | rapidyaml | yaml-cpp convert | glaze | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet | YamlBeef [YamlObject] |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# | Beef |
+| deployments | 119.7 | 7.40 | 77.0 | 31.6 | 14.6 | 12.6 | 12.0 | 6.10 | 15.7 | 24.5 | 8.90 | 48.2 |
 
 ### Typed: peak RSS (MiB)
 
-| input | rapidyaml | yaml-cpp convert | glaze | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C++ | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# |
-| deployments | 45.1 | 68.1 | 12.0 | 10.0 | 10.5 | 17.1 | 16.2 | 143.8 | 643.6 | 636.9 | 92.1 |
+| input | rapidyaml | yaml-cpp convert | glaze | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet | YamlBeef [YamlObject] |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# | Beef |
+| deployments | 45.1 | 68.1 | 12.0 | 10.0 | 10.5 | 17.1 | 16.2 | 143.8 | 643.6 | 636.9 | 92.1 | 24.4 |
 
 ## 5. Emit: an existing tree/object to YAML text
 
@@ -366,7 +372,7 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 | zig-yaml | Zig | 78 / 308 | 65 / 94 | no event API | 0 |
 | YamlBeef | Beef | 308 / 308 | 94 / 94 | 308 / 308 | 0 |
 
-Load average 19.56 at the end; 0 measured cells never settled (`~`); run time 2 min.
+Load average 33.29 at the end; 0 measured cells never settled (`~`); run time 0 min.
 
 ## Notes
 

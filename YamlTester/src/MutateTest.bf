@@ -50,6 +50,12 @@ static class MutateTest
 				Console.WriteLine("ok (anchors: not edited)");
 				return 0;
 			}
+			// (Keeping a `!!set`'s or an `!!omap`'s shape through edits is the caller's part)
+			if (node.Tag == "tag:yaml.org,2002:set" || node.Tag == "tag:yaml.org,2002:omap" || node.Tag == "tag:yaml.org,2002:pairs")
+			{
+				Console.WriteLine("ok (shaped collections: not edited)");
+				return 0;
+			}
 		}
 		int edits = 1 + Random(4);
 		for (int i < edits)

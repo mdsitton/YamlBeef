@@ -142,7 +142,8 @@ public struct YamlNode : IEquatable<YamlNode>
 	}
 
 	/// @brief A mapping's value for the first scalar key whose content is `key` (`port` finds `port:`,
-	/// `"port":` and `*alias:` of a scalar `port`), or invalid.
+	/// `"port":` and `*alias:` of a scalar `port`), with merge keys applied (YamlReadConfig.MergeKeys:
+	/// a key `<<: *base` provides is found), or invalid.
 	public YamlNode this[StringView key]
 	{
 		get
@@ -152,6 +153,12 @@ public struct YamlNode : IEquatable<YamlNode>
 			uint32 target = mDocument.Follow(mId);
 			if (mDocument.mNodes[target].mKind != .Mapping)
 				return default;
+			// Merge keys: the merged entries
+			if (mDocument.mNodes[target].mFlags.HasFlag(.Merge))
+			{
+				uint32 value = mDocument.FindMerged(target, key);
+				return value != 0 ? YamlNode(mDocument, value) : default;
+			}
 			for (uint32 id = mDocument.mNodes[target].mFirstChild; id != 0; id = mDocument.mNodes[mDocument.mNodes[id].mNext].mNext)
 			{
 				ref YamlNodeRecord keyRecord = ref mDocument.mNodes[mDocument.Follow(id)];
@@ -201,6 +208,8 @@ public struct YamlNode : IEquatable<YamlNode>
 			case .String: return "tag:yaml.org,2002:str";
 			case .Sequence: return "tag:yaml.org,2002:seq";
 			case .Mapping: return "tag:yaml.org,2002:map";
+			case .Timestamp: return "tag:yaml.org,2002:timestamp";
+			case .Binary: return "tag:yaml.org,2002:binary";
 			case .Invalid: return default;
 			}
 		}
@@ -305,6 +314,27 @@ public struct YamlNode : IEquatable<YamlNode>
 		case .UInt64: output.AppendF("{}", resolution.mBits);
 		case .Big: mDocument.AppendBigInt(target, resolution, output);
 		}
+		return true;
+	}
+
+	/// @brief The date and time, if the node resolves to a YAML 1.1 timestamp (`!!timestamp`, or a plain
+	/// `2001-12-14` under YamlSchema.Yaml11).
+	/// @param value Receives the fields.
+	/// @return Whether it is one.
+	public bool TryGetTimestamp(out YamlTimestamp value)
+	{
+		value = default;
+		return Type == .Timestamp && YamlResolver.TryTimestamp(Value, out value);
+	}
+
+	/// @brief The bytes, if the node is `!!binary` (base64).
+	/// @param output The list the bytes are appended to.
+	/// @return Whether it is one.
+	public bool TryGetBinary(List<uint8> output)
+	{
+		if (Type != .Binary)
+			return false;
+		YamlResolver.DecodeBase64(Value, output);
 		return true;
 	}
 

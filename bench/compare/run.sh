@@ -58,8 +58,8 @@
 # A full run prints results.md (save it: bash run.sh > results.md, then python3 plot.py). With ONLY
 # (merge.sh), for example ONLY='libyaml.*|PyYAML.*' bash run.sh, only the matching implementations
 # are measured and results.md (or the file RESULTS names) is updated in place; inputs not named keep
-# their saved rows. YamlBeef's own columns (events, tree, emit, roundtrip, preserve, suite) go in the
-# same way: ONLY='YamlBeef.*'.
+# their saved rows. YamlBeef's own columns (events, tree, typed, emit, roundtrip, preserve, suite) go in
+# the same way: ONLY='YamlBeef.*'.
 set -uo pipefail
 C="$(cd "$(dirname "$0")" && pwd)"
 B="$C/bin"
@@ -186,6 +186,7 @@ TYPED=(
 	"SnakeYAML|Java|$JV snakeyaml-typed"
 	"Jackson databind|Java|$JJ jackson-typed"
 	"YamlDotNet|C#|$CS yamldotnet-typed"
+	"YamlBeef [YamlObject]|Beef|$BF yamlbeef-typed"
 )
 # emit and roundtrip share their implementations (and names)
 EMITTERS=(

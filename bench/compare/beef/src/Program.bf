@@ -19,6 +19,8 @@ namespace YamlBeefBench;
 ///   yamlbeef-tree   - YamlStream.Read: every document into a YamlDocument (styles, tags, anchors kept,
 ///                     aliases as references, duplicate keys checked as values), then deleted; prints
 ///                     check-text, walked once before timing with aliases expanded.
+///   yamlbeef-typed  - YamlSerializer.ReadAll into [YamlObject] Deployments (deployments only; Typed.bf),
+///                     then deleted; prints check-typed.
 ///   yamlbeef-emit   - the documents read once (untimed) into YamlStreams, written normalized by
 ///                     YamlStream.Write (MB/s of output).
 ///   yamlbeef-roundtrip - YamlReader's events straight into a YamlWriter, styles as read.
@@ -316,6 +318,28 @@ class Program
 				{
 					if (stream.Read(d) case .Err)
 						failed = true;
+				}
+			};
+		case "yamlbeef-typed":
+			// The Deployment model only (reference.py's typed track)
+			if (!path.Contains("deployments"))
+				return 3;
+			let checkList = scope List<Deployment>();
+			defer { ClearAndDeleteItems!(checkList); }
+			for (let d in docs)
+			{
+				if (!Typed.Read(d, checkList))
+					return 1;
+			}
+			Typed.PrintCheck(checkList);
+			op = scope:: [=]() =>
+			{
+				for (let d in docs)
+				{
+					let list = scope List<Deployment>();
+					if (!Typed.Read(d, list))
+						failed = true;
+					ClearAndDeleteItems!(list);
 				}
 			};
 		case "yamlbeef-emit", "yamlbeef-roundtrip", "yamlbeef-preserve":

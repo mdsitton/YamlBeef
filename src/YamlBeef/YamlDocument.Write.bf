@@ -102,6 +102,9 @@ extension YamlDocument
 	YamlWriteStyle ScalarStyle(uint32 node)
 	{
 		ref YamlNodeRecord record = ref mNodes[node];
+		// A merge key stays plain (a quoted `<<` is an ordinary key)
+		if (IsMergeKey(node))
+			return .Plain;
 		let resolution = Resolution(node);
 		if (resolution.mType == .String)
 			return .Auto;

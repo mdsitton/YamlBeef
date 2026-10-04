@@ -30,6 +30,16 @@ public struct YamlReadConfig
 	public bool Yaml11Directive = true;
 	/// @brief Documents: what to do with duplicate mapping keys. The reader reports every key.
 	public YamlDuplicateKeys DuplicateKeys = .Error;
+	/// @brief Accept what hand-written files often do that YAML 1.2.2 rejects, as libyaml and PyYAML do,
+	/// each with a warning (YamlReader.Warnings): a flow collection's closing bracket at its parent's
+	/// column (`args: [\n  "--x"\n]`). Off (the default): those are errors.
+	public bool Lenient = false;
+	/// @brief Documents: apply merge keys (YAML 1.1's `<<: *base`, used by docker-compose, GitLab CI,
+	/// Ansible): a plain `<<` key's mapping (or sequence of mappings) adds the entries the mapping does
+	/// not have itself, in lookups (`node["key"]`), JSON output and typed reads. The document keeps `<<`
+	/// as written (Entries, writing). A merge key whose value is not a mapping, or a sequence of them, is
+	/// an InvalidValue error. Off: `<<` is an ordinary key.
+	public bool MergeKeys = true;
 	/// @brief Documents and conversions that copy aliased nodes (JSON output): the most nodes they may
 	/// produce through aliases. 0 = automatic: 10,000 or 10 times the document's nodes, whichever is
 	/// more; that stops "billion laughs" while leaving ordinary reuse alone. -1 = unlimited.

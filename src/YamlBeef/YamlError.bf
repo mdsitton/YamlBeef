@@ -60,6 +60,17 @@ public enum YamlErrorKind : uint8
 	/// @brief A node the target cannot hold: a collection used as a mapping key, in JSON output.
 	NotRepresentable,
 
+	// Typed reading ([YamlObject])
+	/// @brief A node of another kind than the field needs (a sequence for a String, `abc` for an
+	/// integer, `yes` for a bool under the Core schema).
+	TypeMismatch,
+	/// @brief A number outside the range of the field's type.
+	OutOfRange,
+	/// @brief A [YamlRequired] key that is not there.
+	MissingValue,
+	/// @brief A key no field takes, in a [YamlObject(Strict = true)] mapping.
+	UnknownKey,
+
 	// Limits
 	/// @brief A resource limit of YamlReadConfig was exceeded.
 	ResourceLimitExceeded,

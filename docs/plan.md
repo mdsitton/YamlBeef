@@ -243,8 +243,13 @@ on both binaries and the Windows tests, committed.
    the same events and JSON); PreserveStyle (suite and corpora byte for byte) with edits spliced in,
    checked by random edits (`test-yaml-edits.sh`); the mutation API and comments (eemeli's model).
    The emitter defaults chosen for §9 Q4 and comments for Q8 are in status.md.
-6. **`[YamlObject]`** on FormatCore.Mapping; typed benchmark track.
-7. **Extras.** Merge keys if not earlier, lenient mode, 1.1 type extras.
+6. **`[YamlObject]`** on FormatCore.Mapping; typed benchmark track. **Done 2026-10-05**: on FormatCore's
+   `Planner` (the first production `IMappingFormat`), reading through documents (aliases copied within
+   the budget, §9 Q6), the codegen fixtures, and the typed column (status.md).
+7. **Extras.** Merge keys if not earlier, lenient mode, 1.1 type extras. **Done 2026-10-05**: merge
+   keys on by default (§9 Q1's proposal), applied in lookups, JSON and typed reads; lenient mode for
+   under-indented flow closers (§9 Q7); `!!timestamp`, `!!binary` and the shapes of `!!set`, `!!omap`,
+   `!!pairs` (status.md lists the choices).
 
 ## 7. Testing
 
@@ -283,18 +288,23 @@ Open:
 
 1. **Merge keys `<<` default**: YAML 1.2 dropped them, but docker-compose and GitLab CI files depend on
    them. Proposed: applied by default in lookups, typed mapping and export (the document keeps `<<` as
-   written), off in a strict mode. The spec reference recommends on, the survey off.
+   written), off in a strict mode. The spec reference recommends on, the survey off. *Implemented
+   (phase 7), to confirm*: as proposed, `YamlReadConfig.MergeKeys` (on).
 2. **`%YAML 1.1` documents**: switch to 1.1 resolution automatically (an `Auto` default), or only when
    configured? *Implemented (phase 2), to confirm*: automatic, `YamlReadConfig.Yaml11Directive` (on).
 3. **Duplicate keys**: an error by default, keys compared by resolved value (`1` = `0x1`) or by text?
    Options `LastWins`/`FirstWins`/`KeepAll`. *Implemented (phase 2), to confirm*: an error by default,
    compared by resolved value, all four options.
 4. **Emitter defaults**: sequences indented under their key or flush (both common), line width and
-   folding, quote preference.
+   folding, quote preference. *Implemented (phase 5), to confirm*: flush (`IndentSequences` off), no
+   folding (no width yet), single quotes then double (`Quotes`); status.md has the full list.
 5. **Limits**: `MaxDepth` 512 (decided 2026-10-03, phase 1); the alias budget model (go-yaml's ratio
    curve or eemeli's weighted count). *Implemented (phase 2), to confirm*: a count of nodes produced
    through aliases, automatic limit max(10,000, 10 × the document's nodes).
-6. **Typed reads of aliases**: copies (budgeted) or shared references for class types?
+6. **Typed reads of aliases**: copies (budgeted) or shared references for class types? *Implemented
+   (phase 6), to confirm*: copies, charged to MaxAliasExpansion; cycles an error.
 7. **Lenient mode**: accept PyYAML-style flow closers at the parent's column and tabs where libyaml
-   allows them, with warnings? (Hand-written configs do the former.)
+   allows them, with warnings? (Hand-written configs do the former.) *Implemented (phase 7), to
+   confirm*: `YamlReadConfig.Lenient` (off) accepts the closers with a warning; tabs stay errors.
 8. **Comment events in plain reads**: only in PreserveStyle (proposed) or always available?
+   *Implemented (phase 5), to confirm*: only in PreserveStyle documents, as proposed.

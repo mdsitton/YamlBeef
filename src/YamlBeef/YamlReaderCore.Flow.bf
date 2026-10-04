@@ -49,7 +49,11 @@ extension YamlReaderCore<TCursor>
 				int p = mPos;
 				while (Avail(p) && IsBlank(mData[p]))
 					p++;
-				if (Avail(p) && !IsBreak(mData[p]) && mData[p] != '#')
+				// Lenient: a closing bracket at the parent's column (`args: [\n  a\n]`), as libyaml and PyYAML
+				// read it
+				if (mConfig.Lenient && Avail(p) && (mData[p] == ']' || mData[p] == '}'))
+					Warn(.UnderIndentedFlow, scope $"The closing `{mData[p]}` is indented less than the flow collection's lines must be ({flowIndent} space(s)): read leniently", p);
+				else if (Avail(p) && !IsBreak(mData[p]) && mData[p] != '#')
 					return .Err(Fail(.InvalidIndentation, scope $"The lines of a flow collection inside a block collection must be indented at least {flowIndent} space(s) (tabs do not count)", p));
 			}
 		}

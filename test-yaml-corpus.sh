@@ -9,7 +9,8 @@
 #   collect    `-collect` prints the same events as without it (a rejected file: the same first error)
 #   document   `-document-events -dup keep` prints the same events as the reader (the document keeps
 #              everything); with the default `-dup error` it is accepted unless listed `dup` or `reject`
-#   json       `-json` exits 0, or 4 for a document JSON cannot hold (a collection key, a cyclic alias)
+#   json       `-json` exits 0, or 4 for a document JSON cannot hold (a collection key, a cyclic alias), or
+#              1 with InvalidValue for a file listed `invalid` (data its tag rejects: `!!binary` not base64)
 #   preserve   `-emit -preserve` (read with PreserveStyle, written back) is the file byte for byte
 #   emit       `-emit` reads back to the same events but for the styles the emitter may change
 #              (tests/tools/yaml-events-normalize.py style)
@@ -43,6 +44,7 @@ files=0
 failed=0
 rejected=0
 duplicates=0
+invalid=0
 not_json=0
 declare -A seen=()
 fail() { # file reason [log-file]
@@ -128,7 +130,9 @@ while IFS= read -r -d '' file; do
 	fi
 
 	tl_run "$BIN" -json "$file"
-	if [ "$TL_STATUS" -eq 4 ]; then
+	if [ "$what" = invalid ]; then
+		if [ "$TL_CLASS" = rejected ] && grep -q InvalidValue "$TL_TMP/err"; then invalid=$((invalid + 1)); else fail "$rel" "json: expected an InvalidValue error, got $TL_CLASS"; fi
+	elif [ "$TL_STATUS" -eq 4 ]; then
 		not_json=$((not_json + 1))
 		tl_log "$rel: not representable as JSON (informational)" "$TL_TMP/err"
 	elif [ "$TL_CLASS" != accepted ]; then
@@ -143,5 +147,5 @@ if [ ${#dirs[@]} -eq 1 ] && [ "${dirs[0]}" = "$ROOT" ]; then
 		fi
 	done
 fi
-echo "files: $files, rejected as expected: $rejected, duplicate keys as expected: $duplicates, not JSON (collection keys, cycles): $not_json"
+echo "files: $files, rejected as expected: $rejected, duplicate keys as expected: $duplicates, invalid for a tag as expected: $invalid, not JSON (collection keys, cycles): $not_json"
 tl_finish $failed

@@ -51,7 +51,7 @@ static class YamlDocumentTests
 		Test.Assert(root[3].Type == .Invalid);
 		Test.Assert(root[4].Type == .String && root[4].Tag == "!");
 		Test.Assert(root[5].Type == .String && root[5].Tag == "!local");
-		Test.Assert(root[6].Type == .String && root[6].Tag == "tag:yaml.org,2002:binary");
+		Test.Assert(root[6].Type == .Binary && root[6].Tag == "tag:yaml.org,2002:binary");
 		// An invalid value cannot be written as JSON
 		let json = Json(document);
 		Test.Assert(json == "error InvalidValue");
