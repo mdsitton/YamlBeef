@@ -123,11 +123,20 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		public int32 mValueLength;
 		/// The node's source range (PreserveStyle): from its properties, to after its last character (a
 		/// scalar's closing quote or last content line, an alias's name, a flow collection's bracket).
+		/// Like mOffset and an input value's mValue, relative to the step's start (mStepBase): 32 bits
+		/// hold them in any input, and the record is 40 bytes.
 		public int32 mStart;
 		public int32 mEnd;
-		public int mValue;
-		public int mOffset;
+		public int32 mValue;
+		public int32 mOffset;
 	}
+
+	/// Where the current step started: the queued records' positions are relative to it.
+	int mStepBase;
+
+	/// `pos` relative to the step's start, as records keep it.
+	[Inline]
+	int32 Rel(int pos) => (int32)(pos - mStepBase);
 
 	char8* mData;
 	int mBase;
@@ -191,8 +200,8 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	int32 mPropAnchorLength = -1;
 	int32 mPropTag;
 	int32 mPropTagLength = -1;
-	/// Where the pending properties start (int32.MaxValue: none).
-	int32 mPropStart = int32.MaxValue;
+	/// Where the pending properties start (int.MaxValue: none).
+	int mPropStart = int.MaxValue;
 
 	/// The last node read in flow context was JSON-like (quoted, or a flow collection): a `:` right
 	/// after it is a value indicator even without a space (`{"a":1}`).
@@ -297,6 +306,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		mHead = 0;
 		mText.Clear();
 		mKeep = mPos;
+		mStepBase = mPos;
 		while (mQueue.Count == 0)
 		{
 			if (Step() case .Err)
@@ -334,7 +344,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 			{
 				if (record.mValueLength > mConfig.MaxScalarBytes && record.mKind == .Scalar)
 				{
-					Fail(.ResourceLimitExceeded, scope $"A scalar's value is longer than MaxScalarBytes ({mConfig.MaxScalarBytes})", record.mOffset);
+					Fail(.ResourceLimitExceeded, scope $"A scalar's value is longer than MaxScalarBytes ({mConfig.MaxScalarBytes})", mStepBase + record.mOffset);
 					mFailed = true;
 					return .Err(default);
 				}
@@ -358,21 +368,21 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	internal void Describe(out StringView value, out StringView anchor, out StringView tag, out YamlScalarStyle style, out bool flag, out int offset)
 	{
 		let record = ref mQueue[mCurrent];
-		value = record.mValueLength < 0 ? default : record.mValueInInput ? StringView(mData + record.mValue, record.mValueLength) :
+		value = record.mValueLength < 0 ? default : record.mValueInInput ? StringView(mData + mStepBase + record.mValue, record.mValueLength) :
 			StringView(mText, record.mValue, record.mValueLength);
 		anchor = record.mAnchorLength >= 0 ? StringView(mText, record.mAnchor, record.mAnchorLength) : default;
 		tag = record.mTagLength >= 0 ? StringView(mText, record.mTag, record.mTagLength) : default;
 		style = record.mStyle;
 		flag = record.mFlag;
-		offset = record.mOffset;
+		offset = mStepBase + record.mOffset;
 	}
 
 	/// The current event's source range (EventRecord.mStart, mEnd).
 	internal void Span(out int start, out int end)
 	{
 		let record = ref mQueue[mCurrent];
-		start = record.mStart;
-		end = record.mEnd;
+		start = mStepBase + record.mStart;
+		end = mStepBase + record.mEnd;
 	}
 
 	/// Whether there is a current event with a record.
@@ -386,7 +396,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 
 	internal bool mFlag => HasCurrent && mQueue[mCurrent].mFlag;
 
-	internal int mEventOffset => HasCurrent ? mQueue[mCurrent].mOffset : 0;
+	internal int mEventOffset => HasCurrent ? mStepBase + mQueue[mCurrent].mOffset : 0;
 
 	internal StringView mValue
 	{
@@ -398,7 +408,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 			if (record.mValueLength < 0)
 				return default;
 			if (record.mValueInInput)
-				return StringView(mData + record.mValue, record.mValueLength);
+				return StringView(mData + mStepBase + record.mValue, record.mValueLength);
 			return StringView(mText, record.mValue, record.mValueLength);
 		}
 	}
@@ -484,7 +494,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	{
 		mPropAnchorLength = -1;
 		mPropTagLength = -1;
-		mPropStart = int32.MaxValue;
+		mPropStart = int.MaxValue;
 	}
 
 	[Inline]
@@ -494,9 +504,10 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	{
 		ref EventRecord record = ref mQueue.AddDefault();
 		record.mKind = kind;
-		record.mOffset = offset;
-		record.mStart = (int32)offset;
-		record.mEnd = (int32)offset;
+		int32 rel = Rel(offset);
+		record.mOffset = rel;
+		record.mStart = rel;
+		record.mEnd = rel;
 		record.mAnchorLength = -1;
 		record.mTagLength = -1;
 		record.mValueLength = -1;
@@ -520,7 +531,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		NoteNode();
 		ref EventRecord record = ref AddEvent(kind, offset);
 		// (No properties: mPropStart is past any offset)
-		record.mStart = Math.Min(mPropStart, (int32)offset);
+		record.mStart = Rel(Math.Min(mPropStart, offset));
 		record.mAnchor = mPropAnchor;
 		record.mAnchorLength = mPropAnchorLength;
 		record.mTag = mPropTag;
@@ -553,10 +564,10 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		ref EventRecord record = ref mQueue[index];
 		record = default;
 		record.mKind = .MappingStart;
-		record.mOffset = offset;
+		record.mOffset = Rel(offset);
 		// (It starts where its first key does, properties included)
 		record.mStart = mQueue[index + 1].mStart;
-		record.mEnd = (int32)offset;
+		record.mEnd = record.mOffset;
 		record.mFlag = flow;
 		record.mAnchorLength = -1;
 		record.mTagLength = -1;
@@ -597,7 +608,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		record.mStyle = style;
 		record.mValue = (int32)valueStart;
 		record.mValueLength = (int32)(mText.Length - valueStart);
-		record.mEnd = (int32)mPos;
+		record.mEnd = Rel(mPos);
 	}
 
 	/// A scalar whose value is the input from `start` to `end` as it is.
@@ -606,10 +617,10 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		ref EventRecord record = ref AddNodeEvent(.Scalar, offset);
 		record.mStyle = style;
 		record.mValueInInput = true;
-		record.mValue = start;
+		record.mValue = Rel(start);
 		record.mValueLength = (int32)(end - start);
 		// (A quoted view ends before its closing quote)
-		record.mEnd = (int32)(style == .Plain ? end : end + 1);
+		record.mEnd = Rel(style == .Plain ? end : end + 1);
 	}
 
 	/// An empty node: an empty plain scalar (with the pending properties).
@@ -617,7 +628,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	{
 		EmitScalar(.Plain, mText.Length, offset);
 		ref EventRecord record = ref mQueue.Back;
-		record.mEnd = Math.Max(record.mStart, (int32)offset);
+		record.mEnd = Math.Max(record.mStart, Rel(offset));
 	}
 
 	void EmitDocument(YamlEvent kind, bool explicitMarker, int offset)

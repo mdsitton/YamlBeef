@@ -587,8 +587,9 @@ public class YamlWriter
 			mOutput.Append(mOptions.NewLine);
 			mLineStart = mOutput.Length;
 		}
-		while (Column() < indent)
-			mOutput.Append(' ');
+		int column = Column();
+		if (column < indent)
+			mOutput.Append(' ', indent - column);
 		mLineHasContent = false;
 		mNeedSpace = false;
 	}
@@ -775,6 +776,19 @@ public class YamlWriter
 	/// Whether `value` reads back as itself when written plain here (YAML 1.2.2 §7.3.3): no leading
 	/// indicator (but `-`, `?`, `:` before a safe character), no `: ` or ` #`, one line of safe
 	/// characters without tabs, in flow no flow indicators, not a document marker.
+	/// The bytes CanBePlain passes without a look: printable ASCII but `:`, `#`, `,`, `[`, `]`, `{`, `}`.
+	static bool[256] sPlainSafe = MakePlainSafe();
+
+	static bool[256] MakePlainSafe()
+	{
+		bool[256] table = default;
+		for (int b = 0x20; b < 0x7F; b++)
+			table[b] = true;
+		for (let c in StringView(":#,[]{}"))
+			table[(uint8)c] = false;
+		return table;
+	}
+
 	public static bool CanBePlain(StringView value, bool flow)
 	{
 		if (value.IsEmpty)
@@ -798,6 +812,12 @@ public class YamlWriter
 		while (i < value.Length)
 		{
 			char8 c = value[i];
+			// Most characters need no look: printable ASCII but `:`, `#`, the flow indicators
+			if (sPlainSafe[(uint8)c])
+			{
+				i++;
+				continue;
+			}
 			if (c == ':' && i + 1 < value.Length && (value[i + 1] == ' ' || value[i + 1] == '\t' || (flow && IsFlowIndicator(value[i + 1]))))
 				return false;
 			if (c == '#' && i > 0 && (value[i - 1] == ' ' || value[i - 1] == '\t'))
@@ -870,12 +890,18 @@ public class YamlWriter
 	{
 		let text = scope String(value.Length + 2);
 		text.Append('\'');
-		for (let c in value)
+		// Runs between quotes as they are, each quote doubled
+		int run = 0;
+		for (int i < value.Length)
 		{
-			if (c == '\'')
+			if (value[i] == '\'')
+			{
+				text.Append(value.Ptr + run, i + 1 - run);
 				text.Append('\'');
-			text.Append(c);
+				run = i + 1;
+			}
 		}
+		text.Append(value.Ptr + run, value.Length - run);
 		text.Append('\'');
 		Token(text);
 	}
@@ -1001,8 +1027,7 @@ public class YamlWriter
 			WriteBreak();
 			if (!line.IsEmpty)
 			{
-				for (int s < indent)
-					mOutput.Append(' ');
+				mOutput.Append(' ', indent);
 				mOutput.Append(line);
 			}
 			if (lineEnd >= text.Length)
@@ -1036,6 +1061,11 @@ public class YamlWriter
 		int i = 0;
 		while (i < text.Length)
 		{
+			// ASCII eight bytes at a time
+			while (i + 8 <= text.Length && (*(uint64*)(text.Ptr + i) & 0x8080808080808080UL) == 0)
+				i += 8;
+			if (i >= text.Length)
+				break;
 			if ((uint8)text[i] < 0x80)
 			{
 				i++;

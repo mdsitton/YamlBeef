@@ -105,10 +105,17 @@ public static class YamlBind
 	/// budget; an alias inside that node is a cycle).
 	/// @param node The node.
 	/// @return The node to read, or a CyclicAlias or ResourceLimitExceeded error.
+	[Inline]
 	public static Result<YamlNode, YamlParseError> Resolve(YamlNode node)
 	{
-		if (!node.IsAlias)
+		// (Generated code reads nodes of the document being read: valid handles, the record read directly)
+		if (node.mDocument.mNodes[node.mId].mKind != .Alias)
 			return node;
+		return ResolveAlias(node);
+	}
+
+	static Result<YamlNode, YamlParseError> ResolveAlias(YamlNode node)
+	{
 		let document = node.mDocument;
 		uint32 target = node.mDocument.Follow(node.mId);
 		if (YamlTree.IsSelfOrAncestor(document.mNodes.Ptr, target, node.mId))
@@ -119,13 +126,32 @@ public static class YamlBind
 	}
 
 	/// @brief Whether `node` (through an alias) is null: an empty node, `~`, `null` under the schema.
-	public static bool IsNull(YamlNode node) => node.Kind != .Mapping && node.Kind != .Sequence && node.Type == .Null;
+	public static bool IsNull(YamlNode node)
+	{
+		let document = node.mDocument;
+		uint32 id = document.Follow(node.mId);
+		return document.mNodes[id].mKind == .Scalar && IsNullScalar(document, id);
+	}
+
+	/// Whether the scalar `id` resolves to null, without resolving the strings that cannot be one (the
+	/// schema's nulls are plain and at most four characters unless tagged).
+	[Inline]
+	static bool IsNullScalar(YamlDocument document, uint32 id)
+	{
+		ref YamlNodeRecord record = ref document.mNodes[id];
+		if (record.mTag == 0 && (record.mStyle != .Plain || record.mLength > 4))
+			return false;
+		return document.Resolution(id).mType == .Null;
+	}
+
+	[Inline]
+	static YamlNodeKind KindOf(YamlNode node) => node.mDocument.mNodes[node.mId].mKind;
 
 	/// @brief `node` as a mapping (through an alias), or a TypeMismatch error.
 	public static Result<YamlNode, YamlParseError> Mapping(YamlNode node)
 	{
 		let resolved = Try!(Resolve(node));
-		if (resolved.Kind != .Mapping)
+		if (KindOf(resolved) != .Mapping)
 			return .Err(Mismatch(resolved, "a mapping"));
 		return resolved;
 	}
@@ -134,7 +160,7 @@ public static class YamlBind
 	public static Result<YamlNode, YamlParseError> Sequence(YamlNode node)
 	{
 		let resolved = Try!(Resolve(node));
-		if (resolved.Kind != .Sequence)
+		if (KindOf(resolved) != .Sequence)
 			return .Err(Mismatch(resolved, "a sequence"));
 		return resolved;
 	}
@@ -170,16 +196,18 @@ public static class YamlBind
 	public static Result<StringView, YamlParseError> KeyText(YamlNode key)
 	{
 		let resolved = Try!(Resolve(key));
-		if (resolved.Kind != .Scalar)
+		ref YamlNodeRecord record = ref resolved.mDocument.mNodes[resolved.mId];
+		if (record.mKind != .Scalar)
 			return .Err(Mismatch(resolved, "a scalar key"));
-		return resolved.Value;
+		return record.Text;
 	}
 
 	/// A scalar (through an alias), or a TypeMismatch error naming `expected`.
+	[Inline]
 	static Result<YamlNode, YamlParseError> Scalar(YamlNode node, StringView expected)
 	{
 		let resolved = Try!(Resolve(node));
-		if (resolved.Kind != .Scalar)
+		if (KindOf(resolved) != .Scalar)
 			return .Err(Mismatch(resolved, expected));
 		return resolved;
 	}
@@ -237,14 +265,14 @@ public static class YamlBind
 	public static Result<void, YamlParseError> ReadString(YamlNode node, ref String target, ITypedAllocator alloc)
 	{
 		let scalar = Try!(Scalar(node, "a string"));
-		if (scalar.Type == .Null)
+		if (IsNullScalar(scalar.mDocument, scalar.mId))
 		{
 			if (alloc == null)
 				delete target;
 			target = null;
 			return .Ok;
 		}
-		StringView text = scalar.Value;
+		StringView text = scalar.mDocument.mNodes[scalar.mId].Text;
 		if (target == null)
 			target = (alloc != null) ? new:alloc String(text) : new String(text);
 		else

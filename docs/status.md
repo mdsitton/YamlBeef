@@ -57,33 +57,33 @@ libyaml's document on every input (2.1–4.4×) and ahead of rapidyaml's tree on
 workflows, anchors and small). Every YamlBeef cell keeps every check on (duplicate keys, the 1024
 rule, tabs, depth).
 
-Typed (phases 6–7, deployments, `TRACKS=typed ONLY='YamlBeef.*'`): YamlBeef [YamlObject] 48.2 MB/s at
-load average 33 (54.1 at 35 before phase 7's merge-aware entries); the others' column, from 2026-10-03
-at load about 6: rapidyaml 119.7, glaze 77.0, serde_yaml 31.6, Jackson 24.5. Back to back with
-rapidyaml's typed pass, YamlBeef read 83.6 MB/s against 75.4 at a lower load (phase 6), and 48.8 against
-65.4 at load 33 (phase 7); the check lines are identical. The typed pass costs 116 instructions per
-input byte, against about 70 for the tree it reads from (open item S4). Worth a rerun on a calmer
-machine before comparing.
+Typed (deployments, `TRACKS=typed ONLY='YamlBeef.*'`, 2026-10-05, load average 9–13, 0 cells `~`):
+YamlBeef [YamlObject] 85.6 MB/s; the others' column, from 2026-10-03 at load about 6: rapidyaml 119.7,
+glaze 77.0, serde_yaml 31.6, Jackson 24.5 (the check lines are identical). The typed pass costs 106
+instructions per input byte, 73 of them the tree it reads from (open item S4).
 
-Writing (phase 5; `TRACKS='emit roundtrip preserve' ONLY='YamlBeef.*' bash run.sh`, load average 19.5,
-0 cells `~`; the others from earlier runs):
+Writing (`TRACKS='emit roundtrip preserve' ONLY='YamlBeef.*' bash run.sh`, 2026-10-05 after the emitter's
+tuning, load average 9–13, 0 cells `~`; the others from earlier runs):
 
 | input | YamlBeef emit (MB/s out) | rapidyaml | libyaml | YamlBeef round trip | rapidyaml | libyaml | YamlBeef PreserveStyle | rapidyaml (no comments) | libfyaml |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| k8s | 187.4 | 1760.5 | 226.7 | 150.8 | 157.3 | 78.2 | 164.5 | 153.4 | 42.0 |
-| openapi | 169.2 | 1073.1 | 139.6 | 125.4 | 115.1 | 50.5 | 195.1 | 125.9 | 25.0 |
-| helm | 130.7 | 616.0 | 104.3 | 358.2 | 333.7 | 125.4 | 417.6 | 330.2 | FAIL |
-| compose | 124.4 | 633.4 | 101.4 | 92.5 | 75.7 | 41.7 | 140.7 | 74.6 | 22.2 |
-| ansible | 123.5 | 619.8 | 95.3 | 91.6 | 86.5 | 42.5 | 85.6 | 86.9 | FAIL |
-| workflows | 74.7 | 691.4 | 98.6 | 106.8 | 268.9 | 70.3 | 258.9 | 268.6 | FAIL |
-| config | 135.3 | 655.3 | 109.6 | 87.9 | 100.1 | 40.2 | 151.2 | 115.8 | FAIL |
-| text | 206.0 | FAIL | FAIL | 91.1 | FAIL | FAIL | 329.1 | FAIL | FAIL |
-| anchors | 118.9 | 537.9 | 94.9 | 44.9 | 116.8 | 36.6 | 74.7 | 99.6 | FAIL |
+| k8s | 277.6 | 1760.5 | 226.7 | 184.9 | 157.3 | 78.2 | 268.0 | 153.4 | 42.0 |
+| openapi | 284.1 | 1073.1 | 139.6 | 165.3 | 115.1 | 50.5 | 192.0 | 125.9 | 25.0 |
+| helm | 185.1 | 616.0 | 104.3 | 376.2 | 333.7 | 125.4 | 386.0 | 330.2 | FAIL |
+| compose | 166.9 | 633.4 | 101.4 | 107.3 | 75.7 | 41.7 | 135.0 | 74.6 | 22.2 |
+| ansible | 175.4 | 619.8 | 95.3 | 100.5 | 86.5 | 42.5 | 130.8 | 86.9 | FAIL |
+| workflows | 194.2 | 691.4 | 98.6 | 206.1 | 268.9 | 70.3 | 236.9 | 268.6 | FAIL |
+| config | 182.1 | 655.3 | 109.6 | 98.0 | 100.1 | 40.2 | 154.1 | 115.8 | FAIL |
+| text | 258.3 | FAIL | FAIL | 155.9 | FAIL | FAIL | 328.4 | FAIL | FAIL |
+| anchors | 152.9 | 537.9 | 94.9 | 76.5 | 116.8 | 36.6 | 104.1 | 99.6 | FAIL |
 
 YamlBeef's PreserveStyle is the only preserving round trip whose output equals its input on every
-input, and the fastest of them on 6 of 9; its round trip is ahead of every other on most inputs (behind
-rapidyaml on k8s, workflows, config and anchors). The emitter writes 75–206 MB/s, ahead of libyaml but for
-k8s and workflows and far behind rapidyaml's (open item S3).
+input, and the fastest of them on 8 of 9 (rapidyaml, which keeps no comments, on workflows); its round
+trip is ahead of every other but on workflows, config and anchors (rapidyaml). The emitter writes 128–284
+MB/s, ahead of libyaml everywhere and far behind rapidyaml's (open item S3). The emitter's tuning
+(indentation and quoted runs appended whole, a byte table for plain scalars, ASCII skipped eight bytes at
+a time in the UTF-8 check) took it from 54 to 29 instructions per input byte on k8s (`MODES=emit bash
+bench/instructions.sh`; 62 → 40 config, 75 → 57 flow, 50 → 36 text).
 
 `bash bench/instructions.sh` (instructions per input byte; before phase 3's changes → now):
 
@@ -127,8 +127,8 @@ Phase 4 (transcoding cursors, limits, positions, collect-errors; phase 3 → now
 
 Phase 5 (each event's source range for PreserveStyle; the document's capture branch), k8s: events 21.83 →
 22.70, stream 29.69 → 30.62, tree 32.96 → 34.68; small: 57.63 → 60.15 / 102.75 → 105.45 / 86.18 → 91.17;
-4–5% across the inputs. The two range stores alone measured as nothing: the cost is the event record
-growing from 40 to 48 bytes (open item S1).
+4–5% across the inputs. The two range stores alone measured as nothing; the record's size was not it
+either (back to 40 bytes since, unchanged counts): `AddNodeEvent` stopped being inlined (open item S1).
 
 Phases 6 and 7 (merge-key flagging per key, merge values and standard collection tags checked when a
 collection ends), k8s tree 34.68 → 35.37 (2%); events unchanged.
@@ -157,11 +157,11 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 |----|------|------|
 | T1 | Typed mapping: no polymorphism (JsonBeef's Discriminator), no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays, no `YamlTimestamp` or binary fields | M |
 | L1 | Lenient mode covers under-indented closing brackets only; tabs where libyaml takes them and other PyYAML habits (plan §9 Q7) are still errors | S |
-| S4 | Typed reads: 116 instructions per byte on deployments over the tree's ~70: each key goes through a string `switch` (sequential compares; JsonBeef switches on the length first), each value through `YamlBind` (alias resolution, the schema's resolution, a Result), each mapping through `YamlBind.Entries` | M |
-| S3 | Emitter speed: 75–206 MB/s of output against rapidyaml's 478–1760; `YamlWriter` builds each token in a scope String and checks every scalar character by character (CanBePlain, IsRetyped through the resolver) | M |
+| S4 | Typed reads: 106 instructions per byte on deployments (was 116: `YamlBind` reads records directly, tells nulls without resolving strings, and keys switch on their length first), over the tree's 73 it is built from: the rest is creating and deleting the objects and Strings. Reading straight from events would skip the tree | S |
+| S3 | Emitter speed: 128–284 MB/s of output (29–57 instructions per input byte) against rapidyaml's 478–1760; what is left is per token: single-character appends, IsRetyped through the resolver for every Auto string, a scope String per quoted scalar | M |
 | E1 | Emitter: no line width (long strings are never folded; plan §4.4 lists a configurable width) and no `%TAG` handles for output; the yaml-test-schema "dumped" column is not checked (the writer keeps a value's text, `0x1F` stays `0x1F`) | S |
 | E2 | PreserveStyle: UTF-16/32 input is written back as UTF-8; an edit that removes an anchor some alias uses leaves the alias dangling (the output then fails to read); `SetAlias` needs the target before the alias in the document | S |
-| S1 | Speed left on the table: the events target (3× libyaml) is not met on the generated config, flow, text, anchors, multidoc and deep inputs (2.0–2.6×); the per-scalar and per-step overhead dominates there (`ScanPlain`'s setup, `Step` dispatch). Stream reads cost 6–10 instructions per byte more than memory (the cursor's refills and line counting). `YamlNode[key]` is a scan of the mapping (an index for large mappings is open). The event record is 48 bytes since phase 5's source ranges (+4–5% instructions): a tighter layout (relative value offsets, ranges kept only for PreserveStyle) would win it back | M |
+| S1 | Speed left on the table: the events target (3× libyaml) is not met on the generated config, flow, text, anchors, multidoc and deep inputs (2.0–2.6×); the per-scalar and per-step overhead dominates there (`ScanPlain`'s setup, `Step` dispatch). Stream reads cost 6–10 instructions per byte more than memory (the cursor's refills and line counting). `YamlNode[key]` is a scan of the mapping (an index for large mappings is open). Phase 5's 4–5% on events is `AddNodeEvent` no longer inlined (8.6% of the events pass on k8s; forcing `[Inline]` costs more): the event record's size was not it (shrunk from 48 to 40 bytes since, positions relative to the step's start, with no change in instructions) | M |
 | S2 | A stream read's setup: the `small` batch's stream column went from 70 to 103 instructions per byte with the transcoding stream cursor (its per-stream start: detection and the decode state), where memory reads did not move; worth finding for many small streams | S |
 | R1 | Stream memory: the window keeps each reader step whole, so a long multi-line scalar or block scalar is held in the stream buffer until it ends (bounded by MaxTokenBytes when set) | S |
 | C1 | Collect-errors' recovery is by line: a second error on an error's line is not reported, and a sequence entry that failed is left out rather than given an empty node. Recovery in long flow collections spread over lines closes them at the first error (later lines then report indentation errors) | S |

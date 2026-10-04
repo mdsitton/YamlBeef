@@ -160,15 +160,36 @@ public static class YamlSerializerCodeGen
 		}
 		// The entries with merge keys applied
 		code.Append("\tYamlBeef.YamlMergedEntries _entries = default;\n\tswitch (YamlBeef.YamlBind.Entries(_map))\n\t{\n\tcase .Ok(let _es): _entries = _es;\n\tcase .Err(let _ee): return .Err(_ee);\n\t}\n\tdefer _entries.Dispose();\n");
-		code.Append("\tfor (let _entry in _entries)\n\t{\n\t\tSystem.StringView _key = default;\n\t\tswitch (YamlBeef.YamlBind.KeyText(_entry.Key))\n\t\t{\n\t\tcase .Ok(let _k): _key = _k;\n\t\tcase .Err(let _ke): return .Err(_ke);\n\t\t}\n\t\tlet _value = _entry.Value;\n\t\tswitch (_key)\n\t\t{\n");
+		code.Append("\tfor (let _entry in _entries)\n\t{\n\t\tSystem.StringView _key = default;\n\t\tswitch (YamlBeef.YamlBind.KeyText(_entry.Key))\n\t\t{\n\t\tcase .Ok(let _k): _key = _k;\n\t\tcase .Err(let _ke): return .Err(_ke);\n\t\t}\n\t\tlet _value = _entry.Value;\n");
+		// The field: by the key's length first, then the names of that length
+		let names = scope List<(String name, int member)>();
+		defer { for (let n in names) delete n.name; }
+		for (int i < plan.mMembers.Count)
+		{
+			names.Add((new String(plan.mMembers[i].mName), i));
+			for (let alias in plan.mMembers[i].mAliases)
+				names.Add((new String(alias), i));
+		}
+		names.Sort(scope (a, b) => a.name.Length <=> b.name.Length);
+		code.Append("\t\tint _field = -1;\n\t\tswitch (_key.Length)\n\t\t{\n");
+		for (int i = 0; i < names.Count;)
+		{
+			int length = names[i].name.Length;
+			code.AppendF("\t\tcase {}:\n\t\t\t", length);
+			bool first = true;
+			for (; i < names.Count && names[i].name.Length == length; i++)
+			{
+				code.AppendF("{}if (_key == {})\n\t\t\t\t_field = {};\n\t\t\t", first ? "" : "else ", Literal.Append(.. scope .(), names[i].name), names[i].member);
+				first = false;
+			}
+			code.Append("\n");
+		}
+		code.Append("\t\tdefault:\n\t\t}\n\t\tswitch (_field)\n\t\t{\n");
 		for (int i < plan.mMembers.Count)
 		{
 			let member = plan.mMembers[i];
 			let name = Literal.Append(.. scope .(), member.mName);
-			code.AppendF("\t\tcase {}", name);
-			for (let alias in member.mAliases)
-				code.AppendF(", {}", Literal.Append(.. scope .(), alias));
-			code.Append(":\n");
+			code.AppendF("\t\tcase {}:\n", i);
 			if (member.mRequired)
 				code.AppendF("\t\t\t_seen{} = true;\n", i);
 			e.mField.Set(member.mField.Name);

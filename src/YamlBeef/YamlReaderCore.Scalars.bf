@@ -581,7 +581,7 @@ extension YamlReaderCore<TCursor>
 		if (chomp == 1 && trailingBreaks > 0)
 			mText.Append('\n', trailingBreaks);
 		EmitScalar(style, valueStart, start);
-		mQueue.Back.mEnd = (int32)contentEnd;
+		mQueue.Back.mEnd = Rel(contentEnd);
 		return .Ok;
 	}
 
