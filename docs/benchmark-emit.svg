@@ -1,0 +1,268 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="1887" viewBox="0 0 920 1887" role="img" aria-label="YAML Emit: a tree or object to YAML text: throughput of existing implementations">
+
+  <style>
+    svg { font-family: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
+    .bg { fill: #ffffff; }
+    .title { font-size: 19px; font-weight: 650; fill: #1f2328; }
+    .subtitle, .footer, .axis { font-size: 12.5px; fill: #656d76; }
+    .group { font-size: 11px; font-weight: 650; letter-spacing: 0.08em; fill: #656d76; }
+    .label { font-size: 13.5px; fill: #1f2328; }
+    .lang { font-size: 11px; fill: #8c959f; }
+    .ours { font-weight: 700; }
+    .value { font-size: 12.5px; fill: #424a53; font-variant-numeric: tabular-nums; }
+    .value.ours { fill: #c2410c; }
+    .small { font-size: 12px; fill: #424a53; }
+    .note-plain { fill: #8c959f; }
+    .footnote { font-size: 12px; fill: #656d76; }
+    .repo { font-size: 11.5px; fill: #8c959f; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    .bar { fill: #afb8c1; }
+    .bar-ours { fill: #ea580c; }
+    .rule { stroke: #d8dee4; stroke-width: 1; }
+    .libname { fill: #656d76; }
+    .libname.ours { fill: #c2410c; font-weight: 650; }
+    .colhead { font-size: 11px; font-weight: 600; fill: #424a53; }
+    .cell { font-size: 11.5px; fill: #424a53; font-variant-numeric: tabular-nums; }
+    .cell.best { font-weight: 700; fill: #1f2328; }
+    .cell.ours { fill: #c2410c; }
+    .cell-missing { font-size: 10px; fill: #8c959f; }
+    .heat { fill: #2da44e; }
+    .row-ours { fill: #ea580c; fill-opacity: 0.07; }
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; }
+      .title, .label { fill: #e6edf3; }
+      .subtitle, .footer, .axis, .group { fill: #8d96a0; }
+      .lang, .note-plain { fill: #6e7681; }
+      .footnote { fill: #8d96a0; }
+      .repo { fill: #6e7681; }
+      .value, .small { fill: #c9d1d9; }
+      .value.ours { fill: #fb923c; }
+      .bar { fill: #3d444d; }
+      .bar-ours { fill: #f97316; }
+      .rule { stroke: #262c36; }
+      .libname { fill: #8d96a0; }
+      .libname.ours { fill: #fb923c; }
+      .colhead { fill: #c9d1d9; }
+      .cell { fill: #c9d1d9; }
+      .cell.best { fill: #f0f6fc; }
+      .cell.ours { fill: #fb923c; }
+      .cell-missing { fill: #6e7681; }
+      .heat { fill: #3fb950; }
+      .row-ours { fill: #f97316; fill-opacity: 0.10; }
+    }
+  </style>
+<rect class="bg" x="0" y="0" width="920" height="1887" rx="10"/>
+<text x="40.0" y="44.0" class="title" text-anchor="start">Emit: a tree or object to YAML text: speed relative to yaml-rust2</text>
+<text x="40.0" y="66.0" class="subtitle" text-anchor="start">one operation: serialize what was parsed (outside the timing) back to YAML; MB/s of output · geometric mean over the inputs both handled of MB/s ÷ yaml-rust2's</text>
+<text x="40.0" y="107.0" class="lang" text-anchor="start">C++</text>
+<text x="112" y="107.0"><tspan class="label">rapidyaml*</tspan><tspan class="repo" dx="8">biojppm/rapidyaml</tspan></text>
+<rect x="520" y="94.5" width="200.0" height="15" rx="3" class="bar"/>
+<text x="728.0" y="107.0" class="small"><tspan class="value">4.96×</tspan><tspan class="note-plain" dx="8">5.0× faster</tspan></text>
+<text x="40.0" y="131.0" class="lang" text-anchor="start">Rust</text>
+<text x="112" y="131.0"><tspan class="label">saphyr*</tspan><tspan class="repo" dx="8">saphyr-rs/saphyr</tspan></text>
+<rect x="520" y="118.5" width="41.6" height="15" rx="3" class="bar"/>
+<text x="569.6" y="131.0" class="small"><tspan class="value">1.03×</tspan><tspan class="note-plain" dx="8">1.0× faster</tspan></text>
+<text x="40.0" y="155.0" class="lang" text-anchor="start">Rust</text>
+<text x="112" y="155.0"><tspan class="label ours">yaml-rust2</tspan><tspan class="repo" dx="8">Ethiraric/yaml-rust2</tspan></text>
+<rect x="520" y="142.5" width="40.3" height="15" rx="3" class="bar-ours"/>
+<text x="568.3" y="155.0" class="small"><tspan class="value ours">1.00×</tspan><tspan class="note-plain" dx="8">baseline</tspan></text>
+<text x="40.0" y="179.0" class="lang" text-anchor="start">C</text>
+<text x="112" y="179.0"><tspan class="label">libfyaml*</tspan><tspan class="repo" dx="8">pantoniou/libfyaml</tspan></text>
+<rect x="520" y="166.5" width="33.7" height="15" rx="3" class="bar"/>
+<text x="561.7" y="179.0" class="small"><tspan class="value">0.84×</tspan><tspan class="note-plain" dx="8">1.2× slower</tspan></text>
+<text x="40.0" y="203.0" class="lang" text-anchor="start">C</text>
+<text x="112" y="203.0"><tspan class="label">libyaml*</tspan><tspan class="repo" dx="8">yaml/libyaml</tspan></text>
+<rect x="520" y="190.5" width="31.3" height="15" rx="3" class="bar"/>
+<text x="559.3" y="203.0" class="small"><tspan class="value">0.78×</tspan><tspan class="note-plain" dx="8">1.3× slower</tspan></text>
+<text x="40.0" y="227.0" class="lang" text-anchor="start">Rust</text>
+<text x="112" y="227.0"><tspan class="label">serde_yaml*</tspan><tspan class="repo" dx="8">dtolnay/serde-yaml (archived)</tspan></text>
+<rect x="520" y="214.5" width="16.0" height="15" rx="3" class="bar"/>
+<text x="544.0" y="227.0" class="small"><tspan class="value">0.40×</tspan><tspan class="note-plain" dx="8">2.5× slower</tspan></text>
+<text x="40.0" y="251.0" class="lang" text-anchor="start">C#</text>
+<text x="112" y="251.0"><tspan class="label">YamlDotNet</tspan><tspan class="repo" dx="8">aaubry/YamlDotNet</tspan></text>
+<rect x="520" y="238.5" width="10.9" height="15" rx="3" class="bar"/>
+<text x="538.9" y="251.0" class="small"><tspan class="value">0.27×</tspan><tspan class="note-plain" dx="8">3.7× slower</tspan></text>
+<text x="40.0" y="275.0" class="lang" text-anchor="start">Java</text>
+<text x="112" y="275.0"><tspan class="label">Jackson*</tspan><tspan class="repo" dx="8">FasterXML/jackson-dataformats-text</tspan></text>
+<rect x="520" y="262.5" width="10.1" height="15" rx="3" class="bar"/>
+<text x="538.1" y="275.0" class="small"><tspan class="value">0.25×</tspan><tspan class="note-plain" dx="8">4.0× slower</tspan></text>
+<text x="40.0" y="299.0" class="lang" text-anchor="start">Perl</text>
+<text x="112" y="299.0"><tspan class="label">YAML::XS*</tspan><tspan class="repo" dx="8">ingydotnet/yaml-libyaml-pm</tspan></text>
+<rect x="520" y="286.5" width="7.4" height="15" rx="3" class="bar"/>
+<text x="535.4" y="299.0" class="small"><tspan class="value">0.18×</tspan><tspan class="note-plain" dx="8">5.4× slower</tspan></text>
+<text x="40.0" y="323.0" class="lang" text-anchor="start">Go</text>
+<text x="112" y="323.0"><tspan class="label">yaml.v3*</tspan><tspan class="repo" dx="8">go-yaml/yaml v3</tspan></text>
+<rect x="520" y="310.5" width="5.2" height="15" rx="3" class="bar"/>
+<text x="533.2" y="323.0" class="small"><tspan class="value">0.13×</tspan><tspan class="note-plain" dx="8">7.8× slower</tspan></text>
+<text x="40.0" y="347.0" class="lang" text-anchor="start">JavaScript</text>
+<text x="112" y="347.0"><tspan class="label">js-yaml</tspan><tspan class="repo" dx="8">nodeca/js-yaml</tspan></text>
+<rect x="520" y="334.5" width="4.7" height="15" rx="3" class="bar"/>
+<text x="532.7" y="347.0" class="small"><tspan class="value">0.12×</tspan><tspan class="note-plain" dx="8">8.6× slower</tspan></text>
+<text x="40.0" y="371.0" class="lang" text-anchor="start">Go</text>
+<text x="112" y="371.0"><tspan class="label">yaml.v4*</tspan><tspan class="repo" dx="8">yaml/go-yaml v4</tspan></text>
+<rect x="520" y="358.5" width="3.6" height="15" rx="3" class="bar"/>
+<text x="531.6" y="371.0" class="small"><tspan class="value">0.090×</tspan><tspan class="note-plain" dx="8">11× slower</tspan></text>
+<text x="40.0" y="395.0" class="lang" text-anchor="start">Java</text>
+<text x="112" y="395.0"><tspan class="label">SnakeYAML</tspan><tspan class="repo" dx="8">snakeyaml/snakeyaml</tspan></text>
+<rect x="520" y="382.5" width="3.6" height="15" rx="3" class="bar"/>
+<text x="531.6" y="395.0" class="small"><tspan class="value">0.089×</tspan><tspan class="note-plain" dx="8">11× slower</tspan></text>
+<text x="40.0" y="419.0" class="lang" text-anchor="start">Go</text>
+<text x="112" y="419.0"><tspan class="label">goccy*</tspan><tspan class="repo" dx="8">goccy/go-yaml</tspan></text>
+<rect x="520" y="406.5" width="2.3" height="15" rx="3" class="bar"/>
+<text x="530.3" y="419.0" class="small"><tspan class="value">0.058×</tspan><tspan class="note-plain" dx="8">17× slower</tspan></text>
+<text x="40.0" y="443.0" class="lang" text-anchor="start">C++</text>
+<text x="112" y="443.0"><tspan class="label">yaml-cpp*</tspan><tspan class="repo" dx="8">jbeder/yaml-cpp</tspan></text>
+<rect x="520" y="430.5" width="2.3" height="15" rx="3" class="bar"/>
+<text x="530.3" y="443.0" class="small"><tspan class="value">0.058×</tspan><tspan class="note-plain" dx="8">17× slower</tspan></text>
+<text x="40.0" y="467.0" class="lang" text-anchor="start">Java</text>
+<text x="112" y="467.0"><tspan class="label">SnakeYAML Engine</tspan><tspan class="repo" dx="8">snakeyaml/snakeyaml-engine</tspan></text>
+<rect x="520" y="454.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="467.0" class="small"><tspan class="value">0.049×</tspan><tspan class="note-plain" dx="8">20× slower</tspan></text>
+<text x="40.0" y="491.0" class="lang" text-anchor="start">Python</text>
+<text x="112" y="491.0"><tspan class="label">PyYAML (C)</tspan><tspan class="repo" dx="8">yaml/pyyaml + libyaml</tspan></text>
+<rect x="520" y="478.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="491.0" class="small"><tspan class="value">0.045×</tspan><tspan class="note-plain" dx="8">22× slower</tspan></text>
+<text x="40.0" y="515.0" class="lang" text-anchor="start">JavaScript</text>
+<text x="112" y="515.0"><tspan class="label">yaml*</tspan><tspan class="repo" dx="8">eemeli/yaml</tspan></text>
+<rect x="520" y="502.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="515.0" class="small"><tspan class="value">0.043×</tspan><tspan class="note-plain" dx="8">23× slower</tspan></text>
+<text x="40.0" y="539.0" class="lang" text-anchor="start">Lua</text>
+<text x="112" y="539.0"><tspan class="label">lyaml (LuaJIT)*</tspan><tspan class="repo" dx="8">gvvaughan/lyaml</tspan></text>
+<rect x="520" y="526.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="539.0" class="small"><tspan class="value">0.043×</tspan><tspan class="note-plain" dx="8">24× slower</tspan></text>
+<text x="40.0" y="563.0" class="lang" text-anchor="start">Lua</text>
+<text x="112" y="563.0"><tspan class="label">lyaml (Lua 5.5)*</tspan><tspan class="repo" dx="8">gvvaughan/lyaml</tspan></text>
+<rect x="520" y="550.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="563.0" class="small"><tspan class="value">0.034×</tspan><tspan class="note-plain" dx="8">29× slower</tspan></text>
+<text x="40.0" y="587.0" class="lang" text-anchor="start">Python</text>
+<text x="112" y="587.0"><tspan class="label">ruamel.yaml safe</tspan><tspan class="repo" dx="8">ruamel.yaml + clib</tspan></text>
+<rect x="520" y="574.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="587.0" class="small"><tspan class="value">0.014×</tspan><tspan class="note-plain" dx="8">70× slower</tspan></text>
+<text x="40.0" y="611.0" class="lang" text-anchor="start">Perl</text>
+<text x="112" y="611.0"><tspan class="label">YAML::PP::LibYAML*</tspan><tspan class="repo" dx="8">perlpunk/YAML-PP-LibYAML</tspan></text>
+<rect x="520" y="598.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="611.0" class="small"><tspan class="value">0.013×</tspan><tspan class="note-plain" dx="8">78× slower</tspan></text>
+<text x="40.0" y="635.0" class="lang" text-anchor="start">Python</text>
+<text x="112" y="635.0"><tspan class="label">PyYAML</tspan><tspan class="repo" dx="8">yaml/pyyaml</tspan></text>
+<rect x="520" y="622.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="635.0" class="small"><tspan class="value">0.007×</tspan><tspan class="note-plain" dx="8">147× slower</tspan></text>
+<text x="40.0" y="659.0" class="lang" text-anchor="start">Perl</text>
+<text x="112" y="659.0"><tspan class="label">YAML::PP*</tspan><tspan class="repo" dx="8">perlpunk/YAML-PP-p5</tspan></text>
+<rect x="520" y="646.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="659.0" class="small"><tspan class="value">0.005×</tspan><tspan class="note-plain" dx="8">183× slower</tspan></text>
+<text x="40.0" y="716.0" class="title" text-anchor="start">The fastest per input</text>
+<text x="40.0" y="738.0" class="subtitle" text-anchor="start">MB/s · the three fastest implementations of this track on each input · bars scaled per input</text>
+<line x1="40" y1="760.0" x2="880" y2="760.0" class="rule"/>
+<text x="190.0" y="793.5" class="label" text-anchor="end">Kubernetes manifests</text>
+<rect x="210" y="766.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="776.0" class="small"><tspan class="value">1760</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="781.0" width="42.5" height="12" rx="2" class="bar"/>
+<text x="259.5" y="791.0" class="small"><tspan class="value">227</tspan><tspan class="libname" dx="6">libyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<rect x="210" y="796.0" width="27.2" height="12" rx="2" class="bar"/>
+<text x="244.2" y="806.0" class="small"><tspan class="value">145</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="817.0" x2="880" y2="817.0" class="rule"/>
+<text x="190.0" y="850.5" class="label" text-anchor="end">OpenAPI spec</text>
+<rect x="210" y="823.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="833.0" class="small"><tspan class="value">1073</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="838.0" width="42.9" height="12" rx="2" class="bar"/>
+<text x="259.9" y="848.0" class="small"><tspan class="value">140</tspan><tspan class="libname" dx="6">libyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<rect x="210" y="853.0" width="39.3" height="12" rx="2" class="bar"/>
+<text x="256.3" y="863.0" class="small"><tspan class="value">128</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<line x1="40" y1="874.0" x2="880" y2="874.0" class="rule"/>
+<text x="190.0" y="907.5" class="label" text-anchor="end">Helm values</text>
+<rect x="210" y="880.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="890.0" class="small"><tspan class="value">616</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="895.0" width="82.2" height="12" rx="2" class="bar"/>
+<text x="299.2" y="905.0" class="small"><tspan class="value">154</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="910.0" width="69.9" height="12" rx="2" class="bar"/>
+<text x="286.9" y="920.0" class="small"><tspan class="value">130</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="931.0" x2="880" y2="931.0" class="rule"/>
+<text x="190.0" y="964.5" class="label" text-anchor="end">compose files</text>
+<rect x="210" y="937.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="947.0" class="small"><tspan class="value">633</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="952.0" width="76.0" height="12" rx="2" class="bar"/>
+<text x="293.0" y="962.0" class="small"><tspan class="value">146</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="967.0" width="70.9" height="12" rx="2" class="bar"/>
+<text x="287.9" y="977.0" class="small"><tspan class="value">136</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="988.0" x2="880" y2="988.0" class="rule"/>
+<text x="190.0" y="1021.5" class="label" text-anchor="end">Ansible playbooks</text>
+<rect x="210" y="994.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1004.0" class="small"><tspan class="value">620</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="1009.0" width="76.4" height="12" rx="2" class="bar"/>
+<text x="293.4" y="1019.0" class="small"><tspan class="value">144</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1024.0" width="70.0" height="12" rx="2" class="bar"/>
+<text x="287.0" y="1034.0" class="small"><tspan class="value">131</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="1045.0" x2="880" y2="1045.0" class="rule"/>
+<text x="190.0" y="1078.5" class="label" text-anchor="end">GitHub workflows</text>
+<rect x="210" y="1051.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1061.0" class="small"><tspan class="value">691</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="1066.0" width="68.6" height="12" rx="2" class="bar"/>
+<text x="285.6" y="1076.0" class="small"><tspan class="value">144</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1081.0" width="47.1" height="12" rx="2" class="bar"/>
+<text x="264.1" y="1091.0" class="small"><tspan class="value">98.6</tspan><tspan class="libname" dx="6">libyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="1102.0" x2="880" y2="1102.0" class="rule"/>
+<text x="190.0" y="1135.5" class="label" text-anchor="end">block config</text>
+<rect x="210" y="1108.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1118.0" class="small"><tspan class="value">655</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="1123.0" width="71.4" height="12" rx="2" class="bar"/>
+<text x="288.4" y="1133.0" class="small"><tspan class="value">142</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1138.0" width="55.2" height="12" rx="2" class="bar"/>
+<text x="272.2" y="1148.0" class="small"><tspan class="value">110</tspan><tspan class="libname" dx="6">libyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="1159.0" x2="880" y2="1159.0" class="rule"/>
+<text x="190.0" y="1192.5" class="label" text-anchor="end">flow / JSON-like</text>
+<rect x="210" y="1165.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1175.0" class="small"><tspan class="value">478</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="1180.0" width="87.9" height="12" rx="2" class="bar"/>
+<text x="304.9" y="1190.0" class="small"><tspan class="value">128</tspan><tspan class="libname" dx="6">saphyr</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1195.0" width="82.6" height="12" rx="2" class="bar"/>
+<text x="299.6" y="1205.0" class="small"><tspan class="value">120</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<line x1="40" y1="1216.0" x2="880" y2="1216.0" class="rule"/>
+<text x="190.0" y="1249.5" class="label" text-anchor="end">block scalars</text>
+<rect x="210" y="1222.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1232.0" class="small"><tspan class="value">465</tspan><tspan class="libname" dx="6">saphyr</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1237.0" width="227.8" height="12" rx="2" class="bar"/>
+<text x="444.8" y="1247.0" class="small"><tspan class="value">321</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1252.0" width="54.4" height="12" rx="2" class="bar"/>
+<text x="271.4" y="1262.0" class="small"><tspan class="value">76.6</tspan><tspan class="libname" dx="6">serde_yaml</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<line x1="40" y1="1273.0" x2="880" y2="1273.0" class="rule"/>
+<text x="190.0" y="1306.5" class="label" text-anchor="end">anchors</text>
+<rect x="210" y="1279.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1289.0" class="small"><tspan class="value">538</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="1294.0" width="86.7" height="12" rx="2" class="bar"/>
+<text x="303.7" y="1304.0" class="small"><tspan class="value">141</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1309.0" width="58.2" height="12" rx="2" class="bar"/>
+<text x="275.2" y="1319.0" class="small"><tspan class="value">94.9</tspan><tspan class="libname" dx="6">libyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="1330.0" x2="880" y2="1330.0" class="rule"/>
+<text x="190.0" y="1363.5" class="label" text-anchor="end">many documents</text>
+<rect x="210" y="1336.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="1346.0" class="small"><tspan class="value">466</tspan><tspan class="libname" dx="6">rapidyaml</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="1351.0" width="109.4" height="12" rx="2" class="bar"/>
+<text x="326.4" y="1361.0" class="small"><tspan class="value">154</tspan><tspan class="libname" dx="6">yaml-rust2</tspan><tspan class="note-plain" dx="6">Rust</tspan></text>
+<rect x="210" y="1366.0" width="60.7" height="12" rx="2" class="bar"/>
+<text x="277.7" y="1376.0" class="small"><tspan class="value">85.7</tspan><tspan class="libname" dx="6">libyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="1387.0" x2="880" y2="1387.0" class="rule"/>
+<text x="40.0" y="1415.0" class="footnote" text-anchor="start">* rapidyaml failed block scalars (emits folded continuation lines without indentation; its parser rejects its deep output).</text>
+<text x="40.0" y="1435.0" class="footnote" text-anchor="start">* saphyr failed all but Kubernetes manifests, OpenAPI spec, flow / JSON-like and block scalars (reads an empty value as the string ""</text>
+<text x="50.0" y="1451.0" class="footnote" text-anchor="start">instead of null).</text>
+<text x="40.0" y="1471.0" class="footnote" text-anchor="start">* libfyaml failed block config, block scalars, anchors and many documents (rejects a valid empty sequence item before a multi-level</text>
+<text x="50.0" y="1487.0" class="footnote" text-anchor="start">dedent; max depth 64; adds a newline to &gt;+ scalars).</text>
+<text x="40.0" y="1507.0" class="footnote" text-anchor="start">* libyaml failed block scalars (its emitter changes folded scalars with more-indented or tab lines).</text>
+<text x="40.0" y="1527.0" class="footnote" text-anchor="start">* serde_yaml failed Ansible playbooks (reads True as a string (neither YAML 1.1 nor 1.2 Core)).</text>
+<text x="40.0" y="1547.0" class="footnote" text-anchor="start">* Jackson failed all but Kubernetes manifests, compose files and GitHub workflows (SnakeYAML Engine 3.0.1 surrogate-pair bug; any &lt;&lt;</text>
+<text x="50.0" y="1563.0" class="footnote" text-anchor="start">taken as a merge key; only lowercase true/false/null).</text>
+<text x="40.0" y="1583.0" class="footnote" text-anchor="start">* YAML::XS failed Ansible playbooks (only lowercase true/false are booleans).</text>
+<text x="40.0" y="1603.0" class="footnote" text-anchor="start">* yaml.v3 failed Ansible playbooks, GitHub workflows and block scalars (emits text its own parser cannot read back).</text>
+<text x="40.0" y="1623.0" class="footnote" text-anchor="start">* yaml.v4 failed Ansible playbooks and block scalars (emits a block scalar its own scanner rejects).</text>
+<text x="40.0" y="1643.0" class="footnote" text-anchor="start">* goccy failed all but Kubernetes manifests, OpenAPI spec, Helm values and compose files (parser bugs above; emits floats without a</text>
+<text x="50.0" y="1659.0" class="footnote" text-anchor="start">decimal point; output its parser rejects).</text>
+<text x="40.0" y="1679.0" class="footnote" text-anchor="start">* yaml-cpp failed block scalars and many documents (drops a trailing line break of &gt;+ scalars; LoadAll stops at a --- null document).</text>
+<text x="40.0" y="1699.0" class="footnote" text-anchor="start">* yaml failed block scalars (re-folds more-indented lines wrongly; writes undefined into a deep string).</text>
+<text x="40.0" y="1719.0" class="footnote" text-anchor="start">* lyaml (LuaJIT) failed all but Ansible playbooks, GitHub workflows and block scalars (80:80 read as sexagesimal; empty mappings dumped</text>
+<text x="50.0" y="1735.0" class="footnote" text-anchor="start">as []).</text>
+<text x="40.0" y="1755.0" class="footnote" text-anchor="start">* lyaml (Lua 5.5) failed all but Ansible playbooks, GitHub workflows and block scalars (80:80 read as sexagesimal; empty mappings</text>
+<text x="50.0" y="1771.0" class="footnote" text-anchor="start">dumped as []).</text>
+<text x="40.0" y="1791.0" class="footnote" text-anchor="start">* YAML::PP::LibYAML failed block config, flow / JSON-like, anchors and many documents (emits floats of 1e15 and above in a form read</text>
+<text x="50.0" y="1807.0" class="footnote" text-anchor="start">back as strings).</text>
+<text x="40.0" y="1827.0" class="footnote" text-anchor="start">* YAML::PP failed block config, flow / JSON-like, anchors and many documents (emits floats of 1e15 and above in a form read back as</text>
+<text x="50.0" y="1843.0" class="footnote" text-anchor="start">strings).</text>
+<text x="40.0" y="1871.0" class="footer" text-anchor="start">Linux x86-64, single thread, warm · 1 s warm-up, then samples until 60% are within ±10% of their median · median of 3 settled processes · bench/compare</text>
+</svg>

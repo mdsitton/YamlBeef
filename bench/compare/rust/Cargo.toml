@@ -1,0 +1,20 @@
+[package]
+name = "yamlbench"
+version = "0.1.0"
+edition = "2021"
+
+# Exact versions (the newest on 2026-10-03), locked with their dependencies in Cargo.lock. Library
+# defaults throughout (no extra features).
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+saphyr-parser = "=0.1.0"
+saphyr = "=0.1.0"
+yaml-rust2 = "=0.13.0"
+serde_yaml = "=0.9.34"
+serde-saphyr = "=1.3.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+debug = 0

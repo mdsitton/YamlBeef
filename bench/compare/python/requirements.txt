@@ -1,0 +1,5 @@
+# Exact versions (the newest on 2026-10-03). PyYAML's wheel for CPython 3.14 includes its LibYAML-based
+# C extension (LibYAML 0.2.5 bundled); ruamel.yaml.clib is ruamel.yaml's C parser and emitter.
+PyYAML==6.0.3
+ruamel.yaml==0.19.1
+ruamel.yaml.clib==0.2.15
