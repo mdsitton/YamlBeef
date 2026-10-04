@@ -6,6 +6,7 @@
 # For every *.yaml / *.yml file:
 #   events     `-events` accepts it, unless tests/corpus-expected.txt lists it `reject` (then exit 1)
 #   stream     `-stream 16` prints the same events (or the same error) as from memory
+#   collect    `-collect` prints the same events as without it (a rejected file: the same first error)
 #   document   `-document-events -dup keep` prints the same events as the reader (the document keeps
 #              everything); with the default `-dup error` it is accepted unless listed `dup` or `reject`
 #   json       `-json` exits 0, or 4 for a document JSON cannot hold (a collection key, a cyclic alias)
@@ -65,7 +66,15 @@ while IFS= read -r -d '' file; do
 	if ! cmp -s "$TL_TMP/out" "$TL_TMP/events" || ! head -1 "$TL_TMP/err" | cmp -s - "$TL_TMP/events-err"; then
 		fail "$rel" "stream: differs from memory"
 	fi
-	[ "$what" = reject ] && continue
+	tl_run "$BIN" -collect "$file"
+	if [ "$what" = reject ]; then
+		if [ "$TL_CLASS" != rejected ] || ! head -1 "$TL_TMP/err" | cmp -s - "$TL_TMP/events-err"; then
+			fail "$rel" "collect: $TL_CLASS, or its first error differs from the plain read's"
+		fi
+		continue
+	elif [ "$TL_CLASS" != accepted ] || ! cmp -s "$TL_TMP/out" "$TL_TMP/events"; then
+		fail "$rel" "collect: $TL_CLASS, or its events differ from the plain read's"
+	fi
 
 	tl_run "$BIN" -document-events -dup keep "$file"
 	if [ "$TL_CLASS" != accepted ] || ! cmp -s "$TL_TMP/out" "$TL_TMP/events"; then

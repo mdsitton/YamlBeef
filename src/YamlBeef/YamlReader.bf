@@ -34,9 +34,11 @@ namespace YamlBeef;
 /// ```
 public class YamlReader
 {
-	internal YamlReaderCore<ByteCursor<YamlText>> mBytes ~ delete _;
-	internal YamlReaderCore<BufferedStreamCursor<YamlText>> mStream ~ delete _;
-	InputState mStreamState ~ delete _;
+	internal YamlReaderCore<YamlMemoryCursor> mBytes ~ delete _;
+	internal YamlReaderCore<YamlStreamCursor> mStream ~ delete _;
+	/// The transcoding buffers of memory input in UTF-16/32 (created by the first), and of streams.
+	TranscodingState mBytesState ~ delete _;
+	TranscodingState mStreamState ~ delete _;
 	internal bool mStreaming;
 
 	/// @brief Create a reader with no input; call Reset before reading.
@@ -74,7 +76,9 @@ public class YamlReader
 	public void Reset(StringView input, YamlReadConfig config)
 	{
 		mStreaming = false;
-		mBytes.Reset(ByteCursor<YamlText>(input, YamlInput.Settings(config)), config);
+		if (mBytesState == null)
+			mBytesState = new .();
+		mBytes.Reset(YamlMemoryCursor(input, mBytesState, YamlInput.Settings(config), default), config);
 	}
 
 	/// @brief Start reading a stream with the default config.
@@ -98,7 +102,7 @@ public class YamlReader
 			mStream = new .();
 			mStreamState = new .();
 		}
-		mStream.Reset(BufferedStreamCursor<YamlText>(stream, mStreamState, YamlInput.Settings(config)), config);
+		mStream.Reset(YamlStreamCursor(stream, mStreamState, YamlInput.Settings(config), default), config);
 	}
 
 	/// @brief Read the next event.
@@ -116,6 +120,11 @@ public class YamlReader
 			return .Ok(event);
 		return .Err(mStream.mError);
 	}
+
+	/// @brief Whether the read has stopped at an error: Next returns it again. With
+	/// YamlReadConfig.CollectErrors an error does not stop the read (Next goes on after it) unless it is
+	/// an encoding, I/O or resource-limit error, or MaxErrors was reached.
+	public bool IsStopped => mStreaming ? mStream.[Friend]mFailed : mBytes.[Friend]mFailed;
 
 	/// @brief The last event Next returned.
 	public YamlEvent Event => mStreaming ? mStream.mEvent : mBytes.mEvent;
@@ -144,6 +153,10 @@ public class YamlReader
 	/// scalar's first character or quote, a collection's first indicator or bracket).
 	public int Offset => mStreaming ? mStream.mEventOffset : mBytes.mEventOffset;
 
+	/// @brief The encoding the input was read in (UTF-8, UTF-16LE/BE, UTF-32LE/BE: YAML 1.2.2 §5.2), known
+	/// once the first event was read.
+	public TextEncoding Encoding => mStreaming ? mStream.mCursor.Encoding : mBytes.mCursor.Encoding;
+
 	/// @brief DocumentStart (until the next one): the major version of the document's `%YAML`
 	/// directive, or 0 when it has none.
 	public int VersionMajor => mStreaming ? mStream.mVersionMajor : mBytes.mVersionMajor;
@@ -165,6 +178,17 @@ public class YamlReader
 		else
 			mBytes.Describe(out value, out anchor, out tag, out style, out flag, out offset);
 	}
+
+	/// The line and column of `offset` (within the current step for a stream: they locate forward).
+	internal bool Locate(int offset, out int line, out int column)
+	{
+		if (mStreaming)
+			return mStream.mCursor.Locate(offset, out line, out column);
+		return mBytes.mCursor.Locate(offset, out line, out column);
+	}
+
+	/// Memory input: the UTF-8 text the offsets index (the input, or its transcoding); empty for a stream.
+	internal StringView InputText => mStreaming ? default : mBytes.mCursor.Text;
 
 	/// An error at `offset` of the current event, located as the reader's own errors are.
 	internal YamlParseError MakeError(YamlErrorKind kind, StringView message, int offset, int length = 1)

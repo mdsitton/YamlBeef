@@ -125,7 +125,7 @@ extension YamlReaderCore<TCursor>
 				{
 					if (c == '-')
 					{
-						EmitDocument(.DocumentStart, true, mPos);
+						Try!(StartDocument(true));
 						mPos += 3;
 						mStack.Back.mState = .DocumentEnd;
 						Push(.BlockNode, -1, .RootAfterMarker);
@@ -140,7 +140,7 @@ extension YamlReaderCore<TCursor>
 			}
 			if (directiveStart >= 0)
 				return .Err(Unexpected(.InvalidDirective, "`---` after the directives"));
-			EmitDocument(.DocumentStart, false, mPos);
+			Try!(StartDocument(false));
 			mStack.Back.mState = .DocumentEnd;
 			Push(.BlockNode, -1, .RootLineStart);
 			return .Ok;
@@ -169,6 +169,8 @@ extension YamlReaderCore<TCursor>
 				}
 				if (IsDocumentMarker(mPos))
 				{
+					// (The state first: an error on the marker's line comes after the document ended)
+					mStack.Back.mState = .DocumentStart;
 					if (c == '.')
 					{
 						EmitDocument(.DocumentEnd, true, mPos);
@@ -177,7 +179,6 @@ extension YamlReaderCore<TCursor>
 					}
 					else
 						EmitDocument(.DocumentEnd, false, mPos);
-					mStack.Back.mState = .DocumentStart;
 					return .Ok;
 				}
 				if (c == '%')
@@ -185,6 +186,15 @@ extension YamlReaderCore<TCursor>
 			}
 			return .Err(Unexpected(.InvalidStructure, "the end of the document (`...`, `---` or the end of the input) after its root node"));
 		}
+	}
+
+	/// A document's start at mPos, within MaxDocuments.
+	Result<void, YamlFailure> StartDocument(bool explicitMarker)
+	{
+		if (mConfig.MaxDocuments > 0 && ++mDocuments > mConfig.MaxDocuments)
+			return .Err(Fail(.ResourceLimitExceeded, scope $"The stream has more documents than MaxDocuments ({mConfig.MaxDocuments})", mPos));
+		EmitDocument(.DocumentStart, explicitMarker, mPos);
+		return .Ok;
 	}
 
 	/// A `%` line inside a document, at mPos.

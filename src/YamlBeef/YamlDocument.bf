@@ -229,6 +229,10 @@ internal class YamlComposer
 	public List<YamlKeySet> mKeySets ~ DeleteContainerAndItems!(_);
 	public int mOpenMappings;
 	public YamlDuplicateKeys mDuplicates;
+	/// Locate each node as it is read (YamlReadConfig.Positions, a stream read).
+	public bool mRecordPositions;
+	/// YamlReadConfig.CollectErrors: errors are kept and the read goes on.
+	public bool mCollect;
 
 	public this()
 	{
@@ -285,9 +289,19 @@ public class YamlDocument
 	/// values that needed no decoding are views into it rather than copies. Empty for streams.
 	internal char8* mSourceStart;
 	internal char8* mSourceEnd;
+	/// The UTF-8 text the node offsets index, kept for positions (null: a stream read, whose positions
+	/// are recorded as it is read with YamlReadConfig.Positions, in mPositions).
+	internal char8* mPositionText;
+	internal int mPositionLength;
+	LineIndex<YamlText> mLineIndex ~ delete _;
+	/// Recorded positions, by node: the line (high 32 bits) and the column.
+	GrowList<int64> mPositions ~ delete _;
+	int mMaxNodes;
 
 	/// The build state while the document is read (the reader's YamlComposer).
 	YamlComposer mBuild;
+	/// The errors of a read with YamlReadConfig.CollectErrors (null: none).
+	List<YamlDiagnostic> mErrors ~ DeleteContainerAndItems!(_);
 
 	/// @brief An empty document.
 	public this()
@@ -310,7 +324,47 @@ public class YamlDocument
 		mText.Reset();
 		mSourceStart = null;
 		mSourceEnd = null;
+		mPositionText = null;
+		mPositionLength = 0;
 		ClearNodes();
+	}
+
+	/// The node's line and column (1-based, the column in code points), from the kept text or the
+	/// recorded positions.
+	internal bool TryGetPosition(uint32 id, out int line, out int column)
+	{
+		line = 0;
+		column = 0;
+		if (mPositions != null && id < (uint32)mPositions.Count && mPositions[id] != 0)
+		{
+			line = (int)(mPositions[id] >> 32);
+			column = (int)(mPositions[id] & 0xFFFFFFFF);
+			return true;
+		}
+		if (mPositionText == null)
+			return false;
+		if (mLineIndex == null)
+			mLineIndex = new .();
+		mLineIndex.Locate(mPositionText, mPositionLength, mNodes[id].mOffset, out line, out column);
+		return true;
+	}
+
+	/// After a read from text: keep the UTF-8 text the offsets index (the source copy, or the
+	/// reader's transcoding of UTF-16/32 input, copied).
+	internal void KeepPositionText(StringView text)
+	{
+		if (text.Ptr >= mSourceStart && text.Ptr < mSourceEnd || text.IsEmpty)
+			SetPositionText(text);
+		else
+			SetPositionText(mText.Copy(text));
+	}
+
+	/// The text positions are found in (owned by the document or its YamlStream).
+	internal void SetPositionText(StringView text)
+	{
+		mLineIndex?.Clear();
+		mPositionText = text.Ptr;
+		mPositionLength = text.Length;
 	}
 
 	/// Removes the nodes but keeps the text (the source copy a read is about to use).
@@ -319,6 +373,8 @@ public class YamlDocument
 		mNodes.Clear();
 		mNodes.AddDefault();
 		mNames?.Clear();
+		if (mErrors != null)
+			ClearAndDeleteItems!(mErrors);
 		mRoot = 0;
 		mSchema = .Core;
 		mExplicitStart = false;
@@ -347,6 +403,21 @@ public class YamlDocument
 	/// @brief The number of nodes (removed ones included).
 	public int NodeCount => mNodes.Count - 1;
 
+	/// @brief The errors of a read with YamlReadConfig.CollectErrors, in order (the read returns the
+	/// first, and the document holds what could be read around them). Empty otherwise.
+	public List<YamlDiagnostic> Errors
+	{
+		get
+		{
+			if (mErrors == null)
+				mErrors = new .();
+			return mErrors;
+		}
+	}
+
+	/// Whether the last read collected errors.
+	internal bool HasErrors => mErrors != null && !mErrors.IsEmpty;
+
 	/// @brief Read the only document of `input` (a stream of no documents leaves Root invalid; more than
 	/// one is a MultipleDocuments error: read those with YamlStream).
 	/// @param input The YAML text (UTF-8).
@@ -360,7 +431,9 @@ public class YamlDocument
 		mSourceStart = source.Ptr;
 		mSourceEnd = source.Ptr + source.Length;
 		let reader = scope YamlReader(source, config);
-		return ReadOnly(reader);
+		Try!(ReadOnly(reader));
+		KeepPositionText(reader.InputText);
+		return .Ok;
 	}
 
 	/// @brief Read the only document of a stream (see Read(StringView)).
@@ -404,7 +477,10 @@ public class YamlDocument
 		}
 		let composer = scope YamlComposer();
 		if (!Try!(ReadNext(reader, composer)))
-			return .Ok;
+			return HasErrors ? .Err(mErrors[0].Error) : .Ok;
+		// Collect-errors: the first error, and the document as it could be read
+		if (HasErrors)
+			return .Err(mErrors[0].Error);
 		if (Try!(reader.Next()) != .StreamEnd)
 		{
 			let error = reader.MakeError(.MultipleDocuments, "The stream holds more than one document: read it with YamlStream", reader.Offset);
@@ -433,10 +509,18 @@ public class YamlDocument
 
 	Result<bool, YamlParseError> Compose(YamlReader reader)
 	{
-		let first = Try!(reader.Next());
+		let config = reader.Config;
+		mBuild.mCollect = config.CollectErrors;
+		YamlEvent first;
+		switch (reader.Next())
+		{
+		case .Ok(let event):
+			first = event;
+		case .Err(let error):
+			first = Try!(NextAfterError(reader, error));
+		}
 		if (first == .StreamEnd)
 			return false;
-		let config = reader.Config;
 		mExplicitStart = reader.IsExplicit;
 		mVersionMajor = (int32)reader.VersionMajor;
 		mVersionMinor = (int32)reader.VersionMinor;
@@ -444,10 +528,31 @@ public class YamlDocument
 		if (mSchema == .Core && config.Yaml11Directive && mVersionMajor == 1 && mVersionMinor == 1)
 			mSchema = .Yaml11;
 		mMaxAliasExpansion = config.MaxAliasExpansion;
+		mMaxNodes = config.MaxNodes;
 		mBuild.Start(config.DuplicateKeys);
+		// A stream keeps no text to find positions in: record them as the nodes are read
+		mBuild.mRecordPositions = config.Positions && reader.InputText.Ptr == null;
+		if (mBuild.mRecordPositions)
+		{
+			if (mPositions == null)
+				mPositions = new .();
+			mPositions.Clear();
+			mPositions.Add(0);
+		}
+		else
+			mPositions?.Clear();
 		while (true)
 		{
-			let event = Try!(reader.Next());
+			YamlEvent event;
+			switch (reader.Next())
+			{
+			case .Ok(let next):
+				event = next;
+			case .Err(let error):
+				event = Try!(NextAfterError(reader, error));
+			}
+			if (mMaxNodes > 0 && mNodes.Count > mMaxNodes && event != .DocumentEnd && event != .MappingEnd && event != .SequenceEnd)
+				return .Err(reader.MakeError(.ResourceLimitExceeded, scope $"The document has more nodes than MaxNodes ({mMaxNodes})", reader.Offset));
 			switch (event)
 			{
 			case .DocumentEnd:
@@ -471,7 +576,19 @@ public class YamlDocument
 			case .Alias:
 				uint32 nameId = Names.Intern(reader.Value);
 				if (!mBuild.mAnchors.TryGetValue(nameId, let target))
-					return .Err(reader.MakeError(.UndefinedAlias, scope $"The alias *{reader.Value} refers to no anchor before it in this document", reader.Offset, 1 + reader.Value.Length));
+				{
+					let error = reader.MakeError(.UndefinedAlias, scope $"The alias *{reader.Value} refers to no anchor before it in this document", reader.Offset, 1 + reader.Value.Length);
+					if (!mBuild.mCollect)
+						return .Err(error);
+					// Collect-errors: an empty scalar stands for it
+					AddError(error);
+					uint32 empty = AddNode(reader, .Scalar);
+					mNodes[empty].mText = mText.Copy("").Ptr;
+					mNodes[empty].mLength = 0;
+					Try!(Attach(reader, empty));
+					Completed(empty);
+					continue;
+				}
 				uint32 id = AddNode(reader, .Alias);
 				mNodes[id].mAnchor = nameId;
 				mNodes[id].mTarget = target;
@@ -483,6 +600,35 @@ public class YamlDocument
 		}
 	}
 
+	/// The reader's next event; with CollectErrors its errors are kept and the read goes on (until the
+	/// reader stops).
+	/// After the reader's error: with CollectErrors it is kept and the read goes on (until the reader
+	/// stops) to the next event; otherwise it is returned.
+	Result<YamlEvent, YamlParseError> NextAfterError(YamlReader reader, YamlParseError failed)
+	{
+		var error = failed;
+		while (true)
+		{
+			if (!mBuild.mCollect || reader.IsStopped)
+				return .Err(error);
+			AddError(error);
+			switch (reader.Next())
+			{
+			case .Ok(let event):
+				return event;
+			case .Err(let next):
+				error = next;
+			}
+		}
+	}
+
+	void AddError(YamlParseError error)
+	{
+		if (mErrors == null)
+			mErrors = new .();
+		mErrors.Add(new .(error));
+	}
+
 	/// A new node for the reader's current event, with its tag, anchor, text and offset.
 	uint32 AddNode(YamlReader reader, YamlNodeKind kind)
 	{
@@ -490,6 +636,11 @@ public class YamlDocument
 		ref YamlNodeRecord record = ref mNodes.AddDefault();
 		record.mKind = kind;
 		reader.Describe(var text, let anchor, let tag, let style, let flag, out record.mOffset);
+		if (mBuild.mRecordPositions)
+		{
+			reader.Locate(record.mOffset, let line, let column);
+			mPositions.Add(((int64)line << 32) | column);
+		}
 		if (kind == .Scalar)
 		{
 			if (text.Ptr < mSourceStart || text.Ptr >= mSourceEnd)
@@ -553,7 +704,11 @@ public class YamlDocument
 		case .Error:
 			let text = scope String();
 			AppendKeyText(id, text);
-			return .Err(reader.MakeError(.DuplicateKey, scope $"Duplicate key {text}: the mapping already has it (keys are compared as values: YamlReadConfig.DuplicateKeys)", reader.Offset));
+			let error = reader.MakeError(.DuplicateKey, scope $"Duplicate key {text}: the mapping already has it (keys are compared as values: YamlReadConfig.DuplicateKeys)", reader.Offset);
+			if (!mBuild.mCollect)
+				return .Err(error);
+			// Collect-errors: reported, and both entries kept
+			AddError(error);
 		case .LastWins:
 			// The earlier entry goes; this one stays where it is
 			uint32 earlier = keys.mKeys[index].node;
@@ -707,6 +862,8 @@ public class YamlStream
 	List<YamlDocument> mDocuments ~ DeleteContainerAndItems!(_);
 	/// Documents of an earlier read, cleared, for the next (a stream read again keeps its memory).
 	List<YamlDocument> mSpare ~ DeleteContainerAndItems!(_);
+	/// Every error of a read with YamlReadConfig.CollectErrors.
+	List<YamlDiagnostic> mErrors ~ DeleteContainerAndItems!(_);
 	YamlComposer mComposer ~ delete _;
 	/// The copy of the input the documents were read from (their undecoded values are views into it).
 	TextArena mSource ~ delete _;
@@ -717,6 +874,7 @@ public class YamlStream
 	{
 		mDocuments = new .();
 		mSpare = new .();
+		mErrors = new .();
 		mComposer = new .();
 		mSource = new .();
 	}
@@ -739,9 +897,14 @@ public class YamlStream
 			mSpare.Add(document);
 		}
 		mDocuments.Clear();
+		ClearAndDeleteItems!(mErrors);
 		mSource.Reset();
 		mSourceText = default;
 	}
+
+	/// @brief Every error of a read with YamlReadConfig.CollectErrors, in order (each document's are also
+	/// in its own Errors; those after the last document only here). The read returns the first.
+	public List<YamlDiagnostic> Errors => mErrors;
 
 	/// @brief Read every document of `input`.
 	/// @param input The YAML text (UTF-8).
@@ -804,8 +967,32 @@ public class YamlStream
 			case .Ok(let read):
 				if (!read)
 				{
-					document.Clear();
 					mSpare.Add(document);
+					// Positions are found in the UTF-8 text: the source copy, or the transcoding of UTF-16/32
+					// input copied once for every document
+					StringView text = reader.InputText;
+					if (!text.IsEmpty && (text.Ptr < mSourceText.Ptr || text.Ptr >= mSourceText.Ptr + mSourceText.Length))
+						text = mSource.Copy(text);
+					for (let each in mDocuments)
+						each.SetPositionText(text);
+					// Collect-errors: every error (those after the last document too), the first returned,
+					// and the documents as they could be read
+					for (let each in mDocuments)
+					{
+						if (each.HasErrors)
+						{
+							for (let error in each.Errors)
+								mErrors.Add(new .(error.Error));
+						}
+					}
+					if (document.HasErrors)
+					{
+						for (let error in document.Errors)
+							mErrors.Add(new .(error.Error));
+					}
+					document.Clear();
+					if (!mErrors.IsEmpty)
+						return .Err(mErrors[0].Error);
 					return .Ok;
 				}
 				mDocuments.Add(document);

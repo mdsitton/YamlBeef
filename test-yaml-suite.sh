@@ -27,7 +27,7 @@ source "$(dirname "$0")/tools/test-lib.sh"
 
 BIN="${BIN:-./build/Debug_Linux64/YamlTester/YamlTester}"
 SUITE="${SUITE:-tests/suites/yaml-test-suite}"
-MODES="${MODES:-events stream1 stream16 document-events document-stream16 json}"
+MODES="${MODES:-events stream1 stream16 document-events document-stream16 json collect stream-collect document-collect}"
 COMPARE="tests/tools/yaml-json-compare.py"
 SKIP="tests/suites-skip.txt"
 
@@ -54,6 +54,11 @@ mode_args() { # mode
 		document-events) echo "-document-events -dup keep" ;;
 		document-stream16) echo "-document-events -dup keep -stream 16" ;;
 		json) echo "-json" ;;
+		# Collect-errors: the first error is the golden one, recovery terminates, and the events stay
+		# balanced (YamlTester checks them: exit 5 when they do not, a crash here)
+		collect) echo "-collect" ;;
+		stream-collect) echo "-collect -stream 1" ;;
+		document-collect) echo "-document-events -dup keep -collect" ;;
 		*) echo "unknown mode $1" >&2; exit 2 ;;
 	esac
 }

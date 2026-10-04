@@ -410,7 +410,7 @@ extension YamlReaderCore<TCursor>
 		default:
 			let message = scope String();
 			message.Append("Unknown escape: ");
-			Hex.AppendCharDescription(message, mData, start + 1, mEnd, let length);
+			AppendCharDescription(message, start + 1, let length);
 			message.Append(" after `\\` (YAML's escapes: \\0 \\a \\b \\t \\n \\v \\f \\r \\e \\  \\\" \\/ \\\\ \\N \\_ \\L \\P \\x \\u \\U)");
 			return .Err(Fail(.InvalidEscape, message, start, 1 + length));
 		}

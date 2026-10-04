@@ -845,8 +845,9 @@ benchmark's correctness track (section 3).
    `tests/suites/yaml-test-suite` (else print "run `bash tests/fetch-suites.sh`").
 2. Discover the cases (section 1.9 rule 1) and apply `tests/suites-skip.txt` (`id<TAB>reason`,
    expected to stay empty).
-3. For each case and each mode in `MODES` (phase 2: `events stream1 stream16 document-events
-   document-stream16 json`; later phases add `emit parse-out collect`), run `timeout 10 $BIN …` and judge
+3. For each case and each mode in `MODES` (phase 4: `events stream1 stream16 document-events
+   document-stream16 json collect stream-collect document-collect`; phase 5 adds `emit parse-out`),
+   run `timeout 10 $BIN …` and judge
    the outcome (section 7.3). The document modes run with `-dup keep`: duplicate keys are a composition
    rule, and 2JQS's two empty keys are valid syntax.
 4. Compare the failures with `tests/expected-failures.txt` (`ID:mode<TAB>reason`, the key format of
@@ -867,10 +868,17 @@ benchmark's correctness track (section 3).
 | Case | Mode | Pass condition |
 |---|---|---|
 | valid (no `error`) | `events`, `document-events`, `stream*` | exit 0, and stdout **equals `test.event` byte for byte** |
-| valid | `collect` | exit 0, no errors |
+| valid | `collect`, `stream-collect`, `document-collect` | exit 0, no errors, stdout equals `test.event` byte for byte |
 | error (`error` present) | every reading mode | exit 1, and the first stderr line equals `tests/errors/<id>.err` (golden `line:column: Kind: message`; for subtests the file is `<ID>-<NN>.err`). The golden line must be the same in every mode, so streamed and in-memory reading fail identically. `UPDATE_GOLDEN=1 MODES=events` writes the golden files for review |
 | error | `events` (informational) | the events printed before the error, compared with `test.event`'s prefix. Logged as "prefix differs", never a failure (section 1.5) |
-| error | `collect` | exit 1; first error = golden; the run terminates |
+| error | `collect`, `stream-collect`, `document-collect` | exit 1; first error = golden; the run terminates, and the events stay balanced (YamlTester exits 5 when an end lacks its start, a mapping ends after a key, or a document or the stream ends with collections open) |
+
+`test-yaml-fuzz.sh [seed] [mutants per input]` takes the collect modes further: it mutates every suite
+input and every 50th corpus file (`tests/tools/yaml-mutate.py`: deletions, YAML's special characters,
+swapped and duplicated lines, tabs; 1,527 mutants per seed), and each mutant must exit 0 or 1 with
+balanced events. Its events and errors must match between memory and 1-byte streams; the one
+exception is a UTF-16/32 encoding error, which memory finds before any event. And its first collected
+error must be the error a plain read stops at.
 
 Any other exit status, a timeout or a leak report is always a failure. A valid case must never exit 4
 in event modes.
@@ -983,9 +991,9 @@ runner handles them (`SUITES=tests/fixtures`):
 
 ### 7.8 `test-yaml-corpus.sh` (corpus round trip)
 
-Phase 2 implements step 1 (well-formedness: `-events`, `-stream 16`, `-document-events` with `-dup
-keep` equal to the reader's events and with the default `-dup error`) and checks that `-json` exits 0
-or 4; steps 2 and 3 come with the emitter (phase 5).
+Phases 2 and 4 implement step 1 (well-formedness: `-events`, `-stream 16`, `-collect`, `-document-events`
+with `-dup keep` equal to the reader's events and with the default `-dup error`) and check that `-json`
+exits 0 or 4; steps 2 and 3 come with the emitter (phase 5).
 
 For every `*.yaml`/`*.yml` under `tests/suites/corpora/` (and any directory given as arguments;
 quote paths, since some sources have spaces in file names):

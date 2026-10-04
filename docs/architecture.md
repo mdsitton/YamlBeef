@@ -8,17 +8,19 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 
 - A YAML 1.2.2 library for Beef. Today it has the **pull reader** (`YamlReader`): libyaml's events
   (stream, document, mapping, sequence, scalar with its style, alias; anchors and tags as properties)
-  over UTF-8 in memory or a `Stream`; **documents** (`YamlDocument`, `YamlStream`, `YamlNode`) with
+  over UTF-8, UTF-16 or UTF-32 in memory or a `Stream`; **documents** (`YamlDocument`, `YamlStream`, `YamlNode`) with
   aliases kept as references, duplicate keys checked as values, scalars resolved under the Core, JSON,
   failsafe or YAML 1.1 schema; and **JSON output**. The emitter and typed mapping are the later phases of
   `plan.md` §6.
 - **Strict and complete.** Everything is checked as it is read: UTF-8, which characters are allowed
   where, indentation and tabs, implicit keys (one line, at most 1024 characters), escapes, block scalar
   headers and indentation, directives and tag handles. The first error stops the read with a located
-  `YamlParseError` (kind, message, line, column in code points, byte offset, length, source name). The
-  whole yaml-test-suite passes (402/402) with no expected-failure list.
-- **Built on FormatCore** from the start: its cursors (`ByteCursor`, `BufferedStreamCursor` over the
-  `YamlText` policy), line counting, UTF-8 and hex helpers, the error carrier (`YamlParseError` is a
+  `YamlParseError` (kind, message, line, column in code points, byte offset, length, source name), or,
+  with `CollectErrors`, every error is reported and the read recovers. Resource limits cover depth,
+  documents, nodes, scalar and input size, and alias expansion. The whole yaml-test-suite passes
+  (402/402) with no expected-failure list.
+- **Built on FormatCore** from the start: its cursors (`TranscodingByteCursor`,
+  `TranscodingStreamCursor` over the `YamlText` policy, with YAML's encoding detection), line counting, UTF-8 and hex helpers, the error carrier (`YamlParseError` is a
   typealias of `ParseError<YamlErrorKind>`), `GrowList`. What is here is YAML.
 
 ## 2. Source layout
@@ -33,7 +35,7 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 | `YamlReaderCore.Scalars.bf` | Plain, single- and double-quoted (escapes, folding) and block scalars (headers, indentation detection, chomping, folding) |
 | `YamlReaderCore.Properties.bf` | Anchors, aliases, tags (verbatim, shorthand through `%TAG`, non-specific) |
 | `YamlText.bf` | YAML's `ITextPolicy`: nothing validated up front, LF/CR/CRLF newlines |
-| `YamlCursor.bf` | `YamlInput`: the cursors' settings from a config, their input errors as `YamlParseError`s |
+| `YamlCursor.bf` | The memory and stream cursors (FormatCore's transcoding cursors with YAML's detection); `YamlInput`: the cursors' settings from a config, their input errors as `YamlParseError`s |
 | `YamlEvent.bf` | `YamlEvent`, `YamlScalarStyle`, `YamlCollectionStyle` |
 | `YamlError.bf`, `YamlWarning.bf`, `YamlReadConfig.bf` | Error kinds and `YamlParseError`; `YamlWarningKind`, `YamlWarning`; the read config (limits, source name, BOM, stream buffer) |
 | `YamlTestEvents.bf` | The yaml-test-suite's event notation for a reader's event and for a document's or stream's tree (shared by YamlTester and the tests) |
@@ -44,10 +46,11 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 
 Tests are in `src/YamlBeef/tests/`: `YamlEdgeCaseTests` (spec-reference §15's reader cases the suite
 lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree),
-`YamlDocumentTests` (values, schemas, duplicate keys, aliases, cycles, the alias budget), with
-`YamlTestUtil`. `YamlTester/src/` is the CLI (`SchemaTest.bf`: the yaml-test-schema check);
-`test-yaml-suite.sh`, `test-yaml-schema.sh` and `test-yaml-corpus.sh` the scripts, with
-`tests/tools/yaml-json-compare.py`.
+`YamlDocumentTests` (values, schemas, duplicate keys, aliases, cycles, the alias budget),
+`YamlLimitsTests` (limits, positions, collect-errors), with `YamlTestUtil`. `YamlTester/src/` is the CLI
+(`SchemaTest.bf`: the yaml-test-schema check); `test-yaml-suite.sh`, `test-yaml-schema.sh`,
+`test-yaml-corpus.sh` and `test-yaml-fuzz.sh` the scripts, with `tests/tools/yaml-json-compare.py` and
+`tests/tools/yaml-mutate.py`.
 
 ## 3. Reading
 
@@ -155,10 +158,48 @@ and rewinds stay inside it. Nothing keeps a view into the window across a refill
 tag's handle are copied or held as offsets: views that once dangled there broke the stream modes).
 
 Errors are recorded by `Fail` (located through the cursor) and returned as the empty-but-for-a-byte
-`YamlFailure` (TomlBeef's lesson: an empty struct accepts any conversion); the first one stops the read.
-Messages say what was found and what the rule is (`A tab cannot be used for indentation`, `A key in a
-flow sequence must be on one line with its :`). `tests/errors/` pins the first line of each of the
-suite's 94 error cases in every mode.
+`YamlFailure` (TomlBeef's lesson: an empty struct accepts any conversion); the first one stops the read
+unless errors are collected (below). Messages say what was found and what the rule is (`A tab cannot be
+used for indentation`, `A key in a flow sequence must be on one line with its :`); the character found is
+read whole first (`AppendCharDescription`), so a stream whose window ends inside it describes it as memory
+does. `tests/errors/` pins the first line of each of the suite's 94 error cases in every mode.
+
+### Encodings
+
+The cursors are FormatCore's transcoding ones (`YamlMemoryCursor`, `YamlStreamCursor`) with
+`FirstCharacterDetector` (FormatCore 0.1.3): YAML's rule (§5.2) needs only the first character to be
+ASCII, so a byte order mark or the zero bytes around that character choose UTF-8, UTF-16 or UTF-32, little-
+or big-endian. UTF-8 is read in place and costs nothing; the others are decoded to UTF-8, all at once from
+memory and as they are read from a stream, and every offset is a UTF-8 offset (`YamlReader.Encoding` says
+what was found). So an encoding error (an odd trailing byte) comes before every event from memory and
+after the events before it from a stream: the one difference between the two (`test-yaml-fuzz.sh` allows
+it, the errors themselves must agree). An input error the reader ran into while taking it for the end of
+the input (a stream's last odd byte) is reported after the step (`mCheckSteps`), so it is never lost.
+
+### Limits
+
+`MaxDepth` (512 by default) is checked at each collection's start, `MaxDocuments` at each document's,
+`MaxScalarBytes` after the step that produced a scalar (with `mCheckSteps`: no cost when it is off),
+`MaxInputBytes` and `MaxTokenBytes` by the cursors, `MaxNodes` by the document, `MaxAliasExpansion`
+wherever aliases are copied. `YamlReadConfig.Untrusted` is the preset for hostile input (64 MiB, 1 MiB per
+construct and scalar, depth 128, 1,000 documents, 1,000,000 nodes, 100,000 nodes through aliases).
+Limit, encoding and I/O errors always stop the read, collected or not.
+
+### Collect-errors
+
+With `CollectErrors`, `Next` returns each error once and goes on at the next call: `AfterError` decides
+(fatal kinds, `MaxErrors`, an error before the stream started stop it) and `Recover` resynchronizes. It
+resumes after the error's line, and always past the line the last recovery resumed on, so recovery
+terminates. It pops the frames of the nodes being read, and closes each open flow collection (a key in
+it waiting for a value gets an empty one). A block mapping whose key waits for a value gets an empty
+one, and a document without a root gets an empty scalar. So every start keeps its end, and the
+events stay balanced (YamlTester checks them in the suite's collect modes and on mutated inputs).
+What is open, and whether a mapping's key waits, is kept in `mOpen` (a byte per open document or
+collection, `NodePending` toggled by each node) only when collecting: the bookkeeping is gated on
+`mCollect`, and `NextStep`'s rare paths (`StepFailed`, `CheckStep`) are calls so that it stays inlined
+into `Next`. Losing that inlining cost 5% of the events pass in phase 4 before it was restored.
+Recovery skips the rest of the error's line, so a second error on that line is not reported, and a
+sequence entry that failed is left out (the sequence goes on).
 
 ### Documents and directives
 
@@ -220,7 +261,26 @@ scalar that needed no decoding is a view of it, not a copy (a YamlStream holds o
 documents). The build state (the anchor table, the open collections, the key sets) is a `YamlComposer`
 a stream keeps for all its documents; a stream read again reuses its documents, and a document's name
 table (tags, anchors) is created by the first name. The composer reads each event's texts at once
-(`YamlReader.Describe`).
+(`YamlReader.Describe`). The composer goes from `reader.Next()` to its switch with nothing between: the
+collect-errors handling is a call on the error path only (`NextAfterError`); a wrapper on every event
+cost 4–17% of the tree pass.
+
+### Positions
+
+Nodes keep their byte offset only. A document read from text keeps the UTF-8 text it was read from (its
+source copy, or the reader's decoding of UTF-16/32, copied), and `YamlNode.TryGetPosition` finds the line
+and column there when asked, through a `LineIndex` built on first use: the read pays nothing. A stream
+keeps no text, so with `YamlReadConfig.Positions` a document read from one records each node's line and
+column as it is read (8 bytes per node); without it a stream's nodes have none. Errors found after
+reading (JSON output: a collection key, a cycle, an invalid value) are located the same way.
+
+### Errors in documents
+
+With `CollectErrors` the composer keeps each reader error (`YamlDocument.Errors`) and goes on; its own
+errors are kept too: an undefined alias becomes an empty scalar, and a duplicate key is reported with
+both entries kept. The read returns the first error, and the document holds what could be read. A
+`YamlStream` lists every error in `Errors`, those after its last document included; each document also
+has its own.
 
 ### JSON output
 

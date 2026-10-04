@@ -11,6 +11,9 @@ public enum YamlErrorKind : uint8
 	InvalidUtf8,
 	/// @brief The input is in an encoding the reader does not take.
 	UnsupportedEncoding,
+	/// @brief UTF-16 or UTF-32 input that does not decode (an unpaired surrogate, a code unit cut off,
+	/// a value beyond U+10FFFF).
+	InvalidEncoding,
 	/// @brief A character that is not allowed where it is: a control character, DEL, a C1 control or
 	/// a byte order mark outside a quoted scalar, a reserved indicator (`@`, `` ` ``).
 	InvalidCharacter,
@@ -72,3 +75,6 @@ public enum YamlErrorKind : uint8
 /// `mMessage` views a per-thread buffer: it stays valid until the next YamlParseError is created on the
 /// same thread. Copy it to keep it longer, or `Detach` it.
 public typealias YamlParseError = FormatCore.ParseError<YamlErrorKind>;
+
+/// @brief An error that owns its text (FormatCore's `Diagnostic`): what YamlDocument.Errors keeps.
+public typealias YamlDiagnostic = FormatCore.Diagnostic<YamlErrorKind>;

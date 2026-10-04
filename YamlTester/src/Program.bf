@@ -19,7 +19,9 @@ namespace YamlTester;
 /// cannot be JSON: a collection key, a cyclic alias). -stream N reads the input as a Stream in reads of
 /// N bytes through an N-byte buffer (raised to the reader's minimum of 16), with any mode.
 /// Options: -schema core|json|failsafe|yaml11, -dup error|last|first|keep, -max-depth N,
-/// -max-alias-expansion N, -warnings (print each warning to stderr as `warning: line:column: message`).
+/// -max-alias-expansion N, -warnings (print each warning to stderr as `warning: line:column: message`),
+/// -collect (YamlReadConfig.CollectErrors: every error to stderr, the first first, the read going on; the
+/// events must stay balanced, exit 5 if they do not), -positions (YamlReadConfig.Positions).
 /// Usage errors exit 2.
 class Program
 {
@@ -55,6 +57,12 @@ class Program
 				continue;
 			case "-warnings":
 				warnings = true;
+				continue;
+			case "-collect":
+				config.CollectErrors = true;
+				continue;
+			case "-positions":
+				config.Positions = true;
 				continue;
 			case "-stream", "-max-depth", "-max-alias-expansion":
 				int value = -2;
@@ -137,7 +145,7 @@ class Program
 				reader.Reset(stream, config);
 			else
 				reader.Reset(text, config);
-			status = Events(reader, output);
+			status = Events(reader, output, config.CollectErrors);
 			if (warnings)
 				PrintWarnings(reader);
 		case .DocumentEvents, .Json:
@@ -145,8 +153,18 @@ class Program
 			let result = stream != null ? documents.Read(stream, config) : documents.Read(text, config);
 			if (result case .Err(let error))
 			{
-				status = PrintError(error);
-				break;
+				// Collect-errors: every error, then what could be read
+				if (config.CollectErrors && error.mKind != .ResourceLimitExceeded && !documents.Errors.IsEmpty)
+				{
+					for (let each in documents.Errors)
+						PrintError(each.Error);
+					status = 1;
+				}
+				else
+				{
+					status = PrintError(error);
+					break;
+				}
 			}
 			if (mode == .DocumentEvents)
 				YamlTestEvents.AppendStream(documents, output);
@@ -171,9 +189,14 @@ class Program
 	}
 
 	/// The reader's events into `output`; on an error, the events before it are printed and the error
-	/// goes to stderr.
-	static int Events(YamlReader reader, String output)
+	/// goes to stderr. With collect-errors every error goes to stderr and the read goes on: the events
+	/// must stay balanced (exit 5 if they do not), and the exit status is 1 if there was an error.
+	static int Events(YamlReader reader, String output, bool collect)
 	{
+		int status = 0;
+		// Collect-errors' check: the open collections (true: a mapping) and their children
+		let open = scope List<(bool mapping, int children)>();
+		bool documentOpen = false;
 		while (true)
 		{
 			switch (reader.Next())
@@ -181,15 +204,44 @@ class Program
 			case .Ok(let event):
 				YamlTestEvents.Append(reader, output);
 				output.Append('\n');
-				if (event == .StreamEnd)
-					return 0;
+				switch (event)
+				{
+				case .DocumentStart:
+					documentOpen = true;
+				case .DocumentEnd:
+					if (!open.IsEmpty || !documentOpen)
+						return Unbalanced("-DOC with collections open or no document");
+					documentOpen = false;
+				case .MappingStart, .SequenceStart, .Scalar, .Alias:
+					if (!open.IsEmpty)
+						open.Back.children++;
+					if (event == .MappingStart || event == .SequenceStart)
+						open.Add((event == .MappingStart, 0));
+				case .MappingEnd, .SequenceEnd:
+					if (open.IsEmpty || open.Back.mapping != (event == .MappingEnd) || (open.Back.mapping && open.Back.children % 2 != 0))
+						return Unbalanced("an end without its start, or a mapping with a key and no value");
+					open.PopBack();
+				case .StreamEnd:
+					if (documentOpen)
+						return Unbalanced("-STR inside a document");
+					return status;
+				default:
+				}
 			case .Err(let error):
 				// The events before the error go out too (informational for error cases)
 				Console.Out.Write(output);
 				output.Clear();
-				return PrintError(error);
+				status = PrintError(error);
+				if (!collect || reader.IsStopped)
+					return status;
 			}
 		}
+	}
+
+	static int Unbalanced(StringView what)
+	{
+		Console.Error.WriteLine($"collect-errors left the events unbalanced: {what}");
+		return 5;
 	}
 
 	static void PrintWarnings(YamlReader reader)
@@ -226,7 +278,7 @@ class Program
 	{
 		Console.Error.WriteLine($"YamlTester: {message}");
 		Console.Error.WriteLine("usage: YamlTester [-events|-document-events|-json] [-stream N] [-schema S] [-dup D] [-max-depth N]");
-		Console.Error.WriteLine("                  [-max-alias-expansion N] [-warnings] FILE|-");
+		Console.Error.WriteLine("                  [-max-alias-expansion N] [-warnings] [-collect] [-positions] FILE|-");
 		Console.Error.WriteLine("       YamlTester -schema-test core|json|failsafe|yaml11 FILE");
 		return 2;
 	}

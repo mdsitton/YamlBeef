@@ -38,11 +38,45 @@ static class YamlEdgeCaseTests
 	}
 
 	[Test]
+	public static void E030_Utf16AndUtf32()
+	{
+		// YAML 1.2.2 §5.2: UTF-16 and UTF-32 in both byte orders, with a byte order mark or detected from
+		// the zero bytes around the first character; the events are the UTF-8 input's
+		let text = "a: \xE4\xB8\xAD\nb: [\xF0\x9F\x98\x80, \"\\u00e9\"]\n";
+		let expected = Doc + "+MAP\n=VAL :a\n=VAL :\xE4\xB8\xAD\n=VAL :b\n+SEQ []\n=VAL :\xF0\x9F\x98\x80\n=VAL \"\xC3\xA9\n-SEQ\n-MAP\n" + End;
+		let wide = scope String();
+		for (int unit = 2; unit <= 4; unit += 2)
+		{
+			for (int order < 2)
+			{
+				for (int bom < 2)
+				{
+					wide.Clear();
+					YamlTestUtil.Encode(text, unit, order == 1, bom == 1, wide);
+					YamlTestUtil.Check(wide, expected);
+				}
+			}
+		}
+		// What four-byte detection misses: one character, and a second character above U+00FF (`a中`)
+		wide.Clear();
+		YamlTestUtil.Encode("a", 2, false, false, wide);
+		YamlTestUtil.Check(wide, Doc + "=VAL :a\n" + End);
+		wide.Clear();
+		YamlTestUtil.Encode("a\xE4\xB8\xAD", 2, true, false, wide);
+		YamlTestUtil.Check(wide, Doc + "=VAL :a\xE4\xB8\xAD\n" + End);
+		let reader = scope YamlReader(wide);
+		Test.Assert(reader.Next() case .Ok && reader.Encoding == .Utf16BE);
+		// A lone surrogate does not decode
+		YamlTestUtil.Check("a\x00\x00\xD8\n\x00", "error 1:2 InvalidEncoding\n");
+	}
+
+	[Test]
 	public static void E031_ControlCharacters()
 	{
 		YamlTestUtil.Check("a: b\x07c\n", Doc + "+MAP\n=VAL :a\nerror 1:5 InvalidCharacter\n");
 		YamlTestUtil.Check("\"a\x07b\"\n", Doc + "error 1:3 InvalidCharacter\n");
-		YamlTestUtil.Check("a\0b\n", Doc + "error 1:2 InvalidCharacter\n");
+		// (Not `a\0`: an ASCII character and a zero byte start UTF-16LE text, §5.2)
+		YamlTestUtil.Check("ab\0c\n", Doc + "error 1:3 InvalidCharacter\n");
 		YamlTestUtil.Check("# a\x1Bb\n", "+STR\nerror 1:4 InvalidCharacter\n");
 	}
 

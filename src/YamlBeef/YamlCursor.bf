@@ -5,9 +5,16 @@ using internal YamlBeef;
 
 namespace YamlBeef;
 
-/// Where YamlReaderCore's bytes come from: FormatCore's `IInputCursor` (`ByteCursor<YamlText>` for
-/// memory, `BufferedStreamCursor<YamlText>` for a Stream). This class turns a YamlReadConfig into the
-/// cursors' settings and their input errors into YamlParseErrors.
+/// The memory cursor: FormatCore's transcoding cursor with YAML's detection (YAML 1.2.2 §5.2: UTF-8,
+/// UTF-16 and UTF-32, by a byte order mark or the zero bytes around the first character). UTF-8 input is
+/// read in place; the others are decoded to UTF-8 once, and every offset is a UTF-8 offset.
+internal typealias YamlMemoryCursor = TranscodingByteCursor<YamlText, FirstCharacterDetector>;
+/// The stream cursor: the same, decoding as the stream is read through a buffer.
+internal typealias YamlStreamCursor = TranscodingStreamCursor<YamlText, FirstCharacterDetector>;
+
+/// Where YamlReaderCore's bytes come from: FormatCore's `IInputCursor` (YamlMemoryCursor,
+/// YamlStreamCursor). This class turns a YamlReadConfig into the cursors' settings and their input
+/// errors into YamlParseErrors.
 internal static class YamlInput
 {
 	/// The cursor-level settings of `config`.
@@ -28,8 +35,10 @@ internal static class YamlInput
 		YamlErrorKind kind;
 		switch (error.mKind)
 		{
-		case .InvalidUtf8, .InvalidEncoding:
+		case .InvalidUtf8:
 			kind = .InvalidUtf8;
+		case .InvalidEncoding:
+			kind = .InvalidEncoding;
 		case .InvalidChar:
 			kind = .InvalidCharacter;
 		case .UnsupportedEncoding:

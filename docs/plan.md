@@ -231,6 +231,11 @@ on both binaries and the Windows tests, committed.
    everywhere (ahead of ryml's tree on 10 of 14 inputs), events reach 3.0–4.4× libyaml on the
    real-world inputs and 2.0–2.6× on six generated ones (status.md, "Speed").
 4. **Encodings, positions, limits, streams, collect-errors.** Including the FormatCore detection change.
+   **Done 2026-10-04**: UTF-16/32 through FormatCore 0.1.3's first-character detection; positions from
+   the kept text (or recorded from streams with `Positions`); `MaxDocuments`, `MaxNodes`,
+   `MaxScalarBytes` and the `Untrusted` preset; collect-errors in the reader and documents, run on every
+   suite case in three modes and on mutated inputs (`test-yaml-fuzz.sh`). Stream memory for long scalars
+   (status.md R1) stays open.
 5. **Emitter, PreserveStyle, mutation.** Normalized emitter checked by re-parse on all suite cases and the
    corpora; byte-exact preserving round trips of every valid case and corpus file; edits keep neighbors.
 6. **`[YamlObject]`** on FormatCore.Mapping; typed benchmark track.

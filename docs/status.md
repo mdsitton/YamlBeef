@@ -6,14 +6,15 @@ Last reviewed: 2026-10-04.
 
 | Check | Expected result |
 |-------|-----------------|
-| `beefbuild -test` (Debug checks) | 38/38 pass |
-| `beefbuild -test -config=TestRelease` (Release settings) | 38/38 pass |
-| `bash ./test-leaks.sh` | 38/38 under LeakSanitizer, no leaks |
-| `bash ./win-test.sh` | 38/38 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
+| `beefbuild -test` (Debug checks) | 44/44 pass |
+| `beefbuild -test -config=TestRelease` (Release settings) | 44/44 pass |
+| `bash ./test-leaks.sh` | 44/44 under LeakSanitizer, no leaks |
+| `bash ./win-test.sh` | 44/44 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
 | FormatCore's `tools/sync.sh <this repository> --check` | The vendored copies and AGENTS.md's shared block match FormatCore |
-| `bash ./test-yaml-suite.sh` (Debug and `BIN=./build/Release_Linux64/YamlTester/YamlTester`) | 402/402 in `events`, `stream1`, `stream16`, `document-events`, `document-stream16` (308 valid cases' events byte for byte) and `json` (279/279 `in.json` equal); 94 error cases rejected with their golden first line (`tests/errors/`) in every mode; empty `tests/expected-failures.txt` and `tests/suites-skip.txt`; 15/94 error cases print other events before the error than the reference parser (informational) |
+| `bash ./test-yaml-suite.sh` (Debug and `BIN=./build/Release_Linux64/YamlTester/YamlTester`) | 402/402 in `events`, `stream1`, `stream16`, `document-events`, `document-stream16`, `collect`, `stream-collect`, `document-collect` (308 valid cases' events byte for byte; error cases' events balanced) and `json` (279/279 `in.json` equal); 94 error cases rejected with their golden first line (`tests/errors/`) in every mode; empty `tests/expected-failures.txt` and `tests/suites-skip.txt`; 15/94 error cases print other events before the error than the reference parser (informational) |
 | `bash ./test-yaml-schema.sh` (both binaries) | yaml-test-schema: core 245 valid + 42 error, json 203 + 84, failsafe 191 + 96, yaml11 272 + 15 entries; one expected mismatch (`tests/schema-expected.txt`: the data contradicts itself on json `!!float 3.3e+3`) |
-| `bash ./test-yaml-corpus.sh` (both binaries) | 5,319 files: the 2 invalid ones rejected, the 6 with duplicate keys rejected by documents, stream and memory reads identical, documents print the reader's events, 7 files not representable as JSON (`{{placeholder}}` flow-mapping keys) |
+| `bash ./test-yaml-corpus.sh` (both binaries) | 5,319 files: the 2 invalid ones rejected, the 6 with duplicate keys rejected by documents, stream, collect and memory reads identical, documents print the reader's events, 7 files not representable as JSON (`{{placeholder}}` flow-mapping keys) |
+| `bash ./test-yaml-fuzz.sh` (Debug with seed 1, Release with `BIN=… bash ./test-yaml-fuzz.sh 2`) | 1,527 mutants of the suite and a corpus sample each: no crash or timeout, balanced events, memory and 1-byte streams agree, the first collected error is the plain read's |
 | `tests/fetch-suites.sh` | yaml-test-suite data-2022-01-17 (402 cases) and source, yaml-spec, yaml-test-schema, nine corpora (5,319 files), pinned |
 | `bench/compare/run.sh` | 25 implementations across eight tracks (`docs/plan.md` §2.3); first run 2026-10-03, 47 slow-library cells `~`; glaze added by `ONLY` reruns under high load (its figures vary up to 2×); YamlBeef's events, tree and suite columns by `ONLY='YamlBeef.*'` (2026-10-04, load average 17.5–18.4, 0 cells `~`; build the harness with `bash bench/compare/build.sh beef`) |
 | `bash bench/instructions.sh` (after `build.sh beef`) | Instructions per input byte of the harness's events, stream and tree passes (the table below); compare before and after every reader or document change |
@@ -75,6 +76,29 @@ rule, tabs, depth).
 
 (The "before" stream column also counted a copy of the input per run that the harness no longer makes.)
 
+Phase 4 (transcoding cursors, limits, positions, collect-errors; phase 3 → now):
+
+| input | events | stream | tree |
+|---|---:|---:|---:|
+| k8s | 21.56 → 21.83 | 29.30 → 29.69 | 32.50 → 32.96 |
+| openapi | 28.89 → 29.25 | 37.95 → 38.44 | 43.92 → 44.55 |
+| helm | 15.62 → 15.77 | 21.31 → 21.61 | 22.06 → 22.31 |
+| config | 33.74 → 34.13 | 44.37 → 44.91 | 42.04 → 42.72 |
+| flow | 53.96 → 54.84 | 64.50 → 65.09 | 69.35 → 70.72 |
+| text | 21.36 → 21.80 | 27.45 → 27.75 | 22.22 → 22.73 |
+| anchors | 47.23 → 47.83 | 61.26 → 61.97 | 64.89 → 65.91 |
+| multidoc | 44.30 → 44.91 | 57.79 → 58.54 | 55.00 → 56.16 |
+| deep | 31.43 → 31.93 | 39.26 → 39.82 | 42.01 → 42.81 |
+| compose | 43.94 → 44.66 | 52.46 → 53.45 | 60.09 → 61.42 |
+| ansible | 41.43 → 42.05 | 54.02 → 54.82 | 56.72 → 57.91 |
+| deployments | 46.32 → 47.00 | 60.48 → 61.22 | 65.81 → 67.04 |
+| small | 55.90 → 57.63 | 70.44 → 102.75 | 80.26 → 86.18 |
+| workflows | 23.47 → 23.85 | 28.26 → 32.15 | 31.59 → 32.57 |
+
+1–2% on the whole: the gated checks per step and node. The memory cursor itself costs nothing (measured with
+the plain `ByteCursor` swapped back: identical counts). The `small` stream column (a batch of 1,000
+small files, one stream each) pays a per-stream setup of the transcoding stream cursor (open item S2).
+
 ## Feature status
 
 | Area | State |
@@ -84,17 +108,18 @@ rule, tabs, depth).
 | Phase 1: `YamlReader` (events), `YamlText`, warnings, `test-yaml-suite.sh` | Done (2026-10-03) |
 | Phase 2: `YamlDocument`, `YamlStream`, `YamlNode`; Core/JSON/failsafe/1.1 resolution; duplicate keys; aliases with an expansion budget; `WriteJson`; `test-yaml-schema.sh`, `test-yaml-corpus.sh` | Done (2026-10-04) |
 | Phase 3: speed: the benchmark's YamlBeef columns (events, tree, suite), `bench/instructions.sh`, the reader's and document's fast paths (`docs/architecture.md` §3 Speed, §4 Building fast) | Done (2026-10-04) |
-| Phases 4–7 | Planned: `docs/plan.md` §6 |
+| Phase 4: UTF-16/32 (FormatCore 0.1.3's first-character detection), positions (`YamlNode.TryGetPosition`, `YamlReadConfig.Positions` for streams), limits (`MaxDocuments`, `MaxNodes`, `MaxScalarBytes`, `YamlReadConfig.Untrusted`), collect-errors (`CollectErrors`, `MaxErrors`, `YamlDocument.Errors`, `YamlStream.Errors`), `test-yaml-fuzz.sh` (`docs/architecture.md` §3 Encodings, Limits, Collect-errors; §4 Positions) | Done (2026-10-04) |
+| Phases 5–7 | Planned: `docs/plan.md` §6 |
 
 ## Open items
 
 | ID | Item | Size |
 |----|------|------|
-| P4 | Phase 4: encodings, positions, limits, streams, collect-errors (`plan.md` §6) | L |
-| S1 | Speed left on the table: the events target (3× libyaml) is not met on the generated config, flow, text, anchors, multidoc and deep inputs (2.0–2.6×); the per-scalar and per-step overhead dominates there (`ScanPlain`'s setup, `Step` dispatch). Stream reads cost 6–15 instructions per byte more than memory (the buffered cursor's refills and line counting: phase 4). `YamlNode[key]` is a scan of the mapping (an index for large mappings is open) | M |
-| F1 | FormatCore: first-character encoding detection (`plan.md` §5); phase 4 | S |
-| R1 | Stream memory: the window keeps each reader step whole, so a long multi-line scalar or block scalar is held in the stream buffer until it ends (bounded by MaxTokenBytes when set); phase 4 | S |
-| D1 | Document positions: a document keeps byte offsets only, so errors found after reading (JSON output: a cyclic alias, a collection key, an invalid value) report line 0. Positions are phase 4 (`YamlNode.Offset` is there) | S |
+| P5 | Phase 5: emitter, PreserveStyle, mutation (`plan.md` §6) | L |
+| S1 | Speed left on the table: the events target (3× libyaml) is not met on the generated config, flow, text, anchors, multidoc and deep inputs (2.0–2.6×); the per-scalar and per-step overhead dominates there (`ScanPlain`'s setup, `Step` dispatch). Stream reads cost 6–10 instructions per byte more than memory (the cursor's refills and line counting). `YamlNode[key]` is a scan of the mapping (an index for large mappings is open) | M |
+| S2 | A stream read's setup: the `small` batch's stream column went from 70 to 103 instructions per byte with the transcoding stream cursor (its per-stream start: detection and the decode state), where memory reads did not move; worth finding for many small streams | S |
+| R1 | Stream memory: the window keeps each reader step whole, so a long multi-line scalar or block scalar is held in the stream buffer until it ends (bounded by MaxTokenBytes when set) | S |
+| C1 | Collect-errors' recovery is by line: a second error on an error's line is not reported, and a sequence entry that failed is left out rather than given an empty node. Recovery in long flow collections spread over lines closes them at the first error (later lines then report indentation errors) | S |
 | D2 | `DuplicateKeys = LastWins/FirstWins` remove the dropped entry; an anchor inside it stays defined for later aliases, which then refer to a removed node (invalid handle) | S |
 | D3 | Collection keys are equal only to themselves (the same node through an alias); structural comparison of collection keys (`? [a]` twice) is not done (spec-reference §9: "only when enabled, cost") | S |
 | M1 | Merge keys `<<` (`plan.md` §9 Q1): not applied anywhere yet; the document keeps them as written (phase 7 unless wanted earlier) | M |
@@ -117,3 +142,7 @@ rule, tabs, depth).
 | The JSON schema and empty or unmatched plain scalars | Strings (`True`, the empty scalar), as yaml-test-schema has it; spec-reference §10.2 said "error" | Required by the schema data |
 | JSON output | One compact JSON text per document; keys are the key's text (`0x1F: a` is `"0x1F"`, `~:` is `"~"`), as test-suites.md §7.4 leaves to us; `!!binary` and other unresolved tags as their text; ±∞ and NaN as the strings `.inf`, `-.inf`, `.nan`; integers of any size exactly | Phase 2 |
 | Undefined aliases | A document rejects them (`UndefinedAlias`, at the alias); the reader reports them as events (the suite has no such case) | Phase 2 (closes phase 1's A1) |
+| `YamlReadConfig.Untrusted` | 64 MiB input, 1 MiB per construct (`MaxTokenBytes`) and per scalar, depth 128, 1,000 documents, 1,000,000 nodes per document, 100,000 nodes through aliases; Core schema, duplicate keys rejected. The defaults keep only `MaxDepth` 512 and the automatic alias budget | Phase 4 default, to confirm |
+| Collect-errors | `CollectErrors` off by default; `MaxErrors` 100. Recovery resumes on the line after the error, closes open flow collections, gives a key waiting for its value and a document without a root an empty scalar; encoding, I/O and limit errors still stop the read. In documents, an undefined alias becomes an empty scalar and duplicate keys are kept (both reported); the read returns the first error, the document keeps what could be read | Phase 4 default, to confirm |
+| Positions | Nodes keep byte offsets; a document read from text finds line and column on demand (no read cost). A stream keeps no text: `YamlReadConfig.Positions` (off by default) records each node's position as it is read | Phase 4 default, to confirm |
+| UTF-16/32 errors in memory and streams | Memory decodes the whole input before the first event, so an encoding error (an odd last byte) comes first; a stream decodes as it reads and reports it where it is found. The errors are the same | Phase 4 |

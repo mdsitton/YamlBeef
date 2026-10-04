@@ -60,8 +60,22 @@ public struct YamlNode : IEquatable<YamlNode>
 		}
 	}
 
-	/// @brief Byte offset of the node in the input (its first property, or its content).
+	/// @brief Byte offset of the node in the input (its first property, or its content; in the UTF-8
+	/// text when the input was UTF-16/32).
 	public int Offset => IsValid ? Record.mOffset : 0;
+
+	/// @brief Where the node starts: its 1-based line and column (in code points), for messages such as
+	/// "port at config.yaml:12:5". A document read from text always has them; one read from a Stream when
+	/// YamlReadConfig.Positions was set.
+	/// @param line Receives the line.
+	/// @param column Receives the column.
+	/// @return Whether the position is known.
+	public bool TryGetPosition(out int line, out int column)
+	{
+		line = 0;
+		column = 0;
+		return IsValid && mDocument.TryGetPosition(mId, out line, out column);
+	}
 
 	// Structure
 

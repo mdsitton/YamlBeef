@@ -121,7 +121,8 @@ extension YamlDocument
 
 	YamlParseError JsonError(YamlErrorKind kind, StringView message, uint32 node)
 	{
-		return YamlParseError(kind, message, 0, 0, mNodes[node].mOffset, 1);
+		TryGetPosition(node, let line, let column);
+		return YamlParseError(kind, message, line, column, mNodes[node].mOffset, 1);
 	}
 
 	Result<void, YamlParseError> WriteJsonScalar(uint32 id, String output)

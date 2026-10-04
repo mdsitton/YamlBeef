@@ -51,11 +51,53 @@ public struct YamlReadConfig
 	/// @brief Streams: maximum bytes the reader holds for one construct plus its lookahead (a scalar,
 	/// the line an implicit key is decided on). 0 = unlimited.
 	public int MaxTokenBytes = 0;
+	/// @brief Maximum documents in a stream. 0 = unlimited.
+	public int MaxDocuments = 0;
+	/// @brief Maximum bytes of one scalar's value (after escapes and folding). 0 = unlimited.
+	public int MaxScalarBytes = 0;
+	/// @brief Documents: maximum nodes of one document (every scalar, collection and alias). 0 =
+	/// unlimited.
+	public int MaxNodes = 0;
 	/// @brief Buffer size in bytes for reading a Stream. 0 = default (64 KiB); values below 16 are raised
 	/// to 16.
 	public int StreamBufferBytes = 0;
 
+	/// @brief Documents read from a Stream: record each node's line and column as it is read
+	/// (`YamlNode.TryGetPosition`). A document read from text finds them from its copy of the text when
+	/// asked, at no cost to the read.
+	public bool Positions = false;
+
+	/// @brief Report every error instead of stopping at the first (for editors and linters): after an
+	/// error the reader skips the rest of its line, closes what cannot go on (open flow collections, a
+	/// mapping waiting for a value gets an empty one) and reads on, so the events stay balanced.
+	/// YamlReader.Next returns each error once and continues on the next call; a YamlDocument keeps what it
+	/// could read and lists the errors in `Errors`. Encoding, I/O and resource-limit errors still stop the
+	/// read, as does MaxErrors.
+	public bool CollectErrors = false;
+	/// @brief With CollectErrors: stop after this many errors. 0 = no limit.
+	public int MaxErrors = 100;
+
 	public this()
 	{
+	}
+
+	/// @brief Limits for input from an untrusted source: 64 MiB of input, 1 MiB per construct (streams)
+	/// and per scalar, depth 128, 1,000 documents, 1,000,000 nodes per document, aliases expanding to at
+	/// most 100,000 nodes; duplicate keys rejected, Core schema. Tags never select types in any
+	/// configuration.
+	public static Self Untrusted
+	{
+		get
+		{
+			Self config = .();
+			config.MaxInputBytes = 64 << 20;
+			config.MaxTokenBytes = 1 << 20;
+			config.MaxScalarBytes = 1 << 20;
+			config.MaxDepth = 128;
+			config.MaxDocuments = 1000;
+			config.MaxNodes = 1000000;
+			config.MaxAliasExpansion = 100000;
+			return config;
+		}
 	}
 }

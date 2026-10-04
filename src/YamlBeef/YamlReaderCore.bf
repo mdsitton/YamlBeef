@@ -148,12 +148,26 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	bool mPeekTab;
 	/// The cursor stopped on an error of the input; the reader's next error is replaced by it.
 	bool mInputFailed;
+	/// Whether a step's events are checked once it is done (the input failed, MaxScalarBytes).
+	bool mCheckSteps;
 	bool mFailed;
 	YamlReadConfig mConfig;
 
 	GrowList<Frame> mStack ~ delete _;
 	/// Open collections.
 	int mDepth;
+	/// For collect-errors' recovery (kept only when mCollect), the open document and collections,
+	/// innermost last: OpenMapping (else a sequence or the document), and NodePending toggled by every
+	/// node a mapping gets (a key waits for its value) or set by the document's root.
+	GrowList<uint8> mOpen ~ delete _;
+	bool mCollect;
+	const uint8 OpenMapping = 1;
+	const uint8 NodePending = 2;
+	/// Errors reported (CollectErrors), and where the last one was.
+	int mErrorCount;
+	int mLastErrorOffset;
+	/// Documents started (MaxDocuments).
+	int mDocuments;
 
 	/// LookaheadKey's bracket matches: the flow collections its last bracket scan passed, by their
 	/// opening offset (ascending), with their closing offset (-1: not closed within the scan), so a
@@ -201,6 +215,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	public this()
 	{
 		mStack = new .();
+		mOpen = new .();
 		mBracketOpen = new .();
 		mBracketClose = new .();
 		mBracketStack = new .();
@@ -226,10 +241,16 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		mContentPos = -1;
 		mPeekFrom = -1;
 		mInputFailed = false;
+		mCheckSteps = config.MaxScalarBytes > 0;
 		mFailed = false;
 		mStack.Clear();
 		mStack.Add(.(.StreamStart, -1));
 		mDepth = 0;
+		mDocuments = 0;
+		mOpen.Clear();
+		mCollect = config.CollectErrors;
+		mErrorCount = 0;
+		mLastErrorOffset = -1;
 		mBracketOpen.Clear();
 		mBracketClose.Clear();
 		mBracketNext = 0;
@@ -254,7 +275,8 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		return NextStep();
 	}
 
-	/// The queue is empty: the next steps fill it.
+	/// The queue is empty: the next steps fill it. Inlined into Next (the per-step loop).
+	[Inline]
 	Result<YamlEvent, YamlFailure> NextStep()
 	{
 		if (mFailed)
@@ -272,9 +294,44 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		while (mQueue.Count == 0)
 		{
 			if (Step() case .Err)
+				return StepFailed();
+		}
+		if (mCheckSteps)
+			return CheckStep();
+		return Pop();
+	}
+
+	// (NextStep's rare paths are calls: its body stays small enough to be inlined into Next)
+
+	/// A step failed: with collect-errors the error now, then the events queued before it and by the
+	/// recovery; otherwise the read stops.
+	Result<YamlEvent, YamlFailure> StepFailed()
+	{
+		if (!AfterError())
+			mFailed = true;
+		return .Err(default);
+	}
+
+	/// The checks of a step's events (mCheckSteps): the input failed where the step took it for the end
+	/// (a stream's last odd UTF-16 byte), MaxScalarBytes. @return The first event, or the error.
+	Result<YamlEvent, YamlFailure> CheckStep()
+	{
+		if (mInputFailed)
+		{
+			Fail(.InvalidEncoding, "The input could not be read", mPos);
+			mFailed = true;
+			return .Err(default);
+		}
+		if (mConfig.MaxScalarBytes > 0)
+		{
+			for (let record in mQueue.Span)
 			{
-				mFailed = true;
-				return .Err(default);
+				if (record.mValueLength > mConfig.MaxScalarBytes && record.mKind == .Scalar)
+				{
+					Fail(.ResourceLimitExceeded, scope $"A scalar's value is longer than MaxScalarBytes ({mConfig.MaxScalarBytes})", record.mOffset);
+					mFailed = true;
+					return .Err(default);
+				}
 			}
 		}
 		return Pop();
@@ -429,9 +486,21 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		return ref record;
 	}
 
+	/// A node is queued in the innermost open collection (or as the document's root).
+	[Inline]
+	void NoteNode()
+	{
+		if (mCollect && !mOpen.IsEmpty)
+		{
+			ref uint8 open = ref mOpen.Back;
+			open = (open & OpenMapping) != 0 ? open ^ NodePending : open | NodePending;
+		}
+	}
+
 	/// Queues an event that takes the pending properties (a collection's start, a scalar, an alias).
 	ref EventRecord AddNodeEvent(YamlEvent kind, int offset)
 	{
+		NoteNode();
 		ref EventRecord record = ref AddEvent(kind, offset);
 		record.mAnchor = mPropAnchor;
 		record.mAnchorLength = mPropAnchorLength;
@@ -447,6 +516,8 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 			return .Err(Fail(.ResourceLimitExceeded, scope $"The nesting depth exceeds MaxDepth ({mConfig.MaxDepth})", offset));
 		mDepth++;
 		AddNodeEvent(kind, offset).mFlag = flow;
+		if (mCollect)
+			mOpen.Add(kind == .MappingStart ? OpenMapping : 0);
 		return .Ok;
 	}
 
@@ -468,6 +539,9 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		record.mAnchorLength = -1;
 		record.mTagLength = -1;
 		record.mValueLength = -1;
+		// (Its key, queued already, counted as the parent's node: the mapping is that node instead)
+		if (mCollect)
+			mOpen.Add(OpenMapping | NodePending);
 		return .Ok;
 	}
 
@@ -489,6 +563,8 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	void EmitEnd(YamlEvent kind, int offset)
 	{
 		mDepth--;
+		if (mCollect)
+			mOpen.PopBack();
 		AddEvent(kind, offset);
 	}
 
@@ -519,6 +595,13 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 
 	void EmitDocument(YamlEvent kind, bool explicitMarker, int offset)
 	{
+		if (mCollect)
+		{
+			if (kind == .DocumentStart)
+				mOpen.Add(0);
+			else if (kind == .DocumentEnd && !mOpen.IsEmpty)
+				mOpen.PopBack();
+		}
 		AddEvent(kind, offset).mFlag = explicitMarker;
 	}
 
@@ -548,7 +631,10 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		if (!grew)
 		{
 			if (mCursor.HasInputError)
+			{
 				mInputFailed = true;
+				mCheckSteps = true;
+			}
 			return false;
 		}
 		return pos + count <= mEnd;
@@ -648,7 +734,7 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	{
 		let message = scope String();
 		message.Append("The character ");
-		Hex.AppendCharDescription(message, mData, pos, mEnd, let length);
+		AppendCharDescription(message, pos, let length);
 		uint8 b = (uint8)mData[pos];
 		if (b == 0xEF)
 			message.Append(" is only allowed at the start of a document or inside a quoted scalar");
@@ -795,6 +881,74 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		return .();
 	}
 
+	// Collect-errors
+
+	/// After an error: whether the read goes on (CollectErrors; then the reader has recovered). Input,
+	/// encoding and resource-limit errors, an error before the stream started, and MaxErrors stop it.
+	bool AfterError()
+	{
+		let kind = mError.mKind;
+		bool fatal = mInputFailed || kind == .ResourceLimitExceeded || kind == .IoError || kind == .UnsupportedEncoding ||
+			kind == .InvalidEncoding || mStack.IsEmpty || mStack.Back.mState == .StreamStart;
+		if (!mConfig.CollectErrors || fatal || (mConfig.MaxErrors > 0 && ++mErrorCount >= mConfig.MaxErrors))
+			return false;
+		Recover();
+		return true;
+	}
+
+	/// Resynchronizes after an error: the read goes on after the error's line (always past the line
+	/// where the last recovery went on, so recovery terminates), with what cannot go on closed: the flow
+	/// collections, the nodes being read; a mapping whose key waits for a value gets an empty one, and so
+	/// does a document without a root. Every start event keeps its end.
+	void Recover()
+	{
+		int r = Math.Max(mPos, (int)mError.mOffset);
+		if (r <= mLastErrorOffset)
+			r = mLastErrorOffset + 1;
+		while (Avail(r) && !IsBreak(mData[r]))
+			r++;
+		mLastErrorOffset = r;
+		mPos = r;
+		if (mLineStart == mPos)
+			mLineStart = mPos - 1;
+		mContentPos = -1;
+		mPeekFrom = -1;
+		ClearProperties();
+		mLastJsonLike = false;
+		mBracketOpen.Clear();
+		mBracketClose.Clear();
+		mBracketNext = 0;
+		while (!mStack.IsEmpty)
+		{
+			ref Frame top = ref mStack.Back;
+			switch (top.mState)
+			{
+			case .BlockNode, .BlockKey, .FlowNode, .FlowPairValue, .LineEnd:
+				mStack.PopBack();
+				continue;
+			case .FlowSeqEntry, .FlowMapKey, .FlowMapValue, .FlowPairEnd:
+				mStack.PopBack();
+				bool mapping = (mOpen.Back & OpenMapping) != 0;
+				if (mapping && (mOpen.Back & NodePending) != 0)
+					EmitEmpty(mPos);
+				EmitEnd(mapping ? .MappingEnd : .SequenceEnd, mPos);
+				continue;
+			case .BlockMapKey, .BlockMapValue, .BlockMapExplicitValue:
+				if ((mOpen.Back & NodePending) != 0)
+					EmitEmpty(mPos);
+				top.mState = .BlockMapKey;
+				top.mFirst = false;
+			case .BlockSeqEntry:
+				top.mFirst = false;
+			case .DocumentEnd:
+				if (!mOpen.IsEmpty && (mOpen.Back & NodePending) == 0)
+					EmitEmpty(mPos);
+			default:
+			}
+			break;
+		}
+	}
+
 	/// An error at `offset` that the reader does not record (the document's composition errors), located
 	/// as the reader's own are. The offset must be within the current step (streams locate forward).
 	internal YamlParseError MakeError(YamlErrorKind kind, StringView message, int offset, int length)
@@ -819,8 +973,16 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		message.Append("Expected ");
 		message.Append(expected);
 		message.Append(", found ");
-		Hex.AppendCharDescription(message, mData, mPos, mEnd, let length);
+		AppendCharDescription(message, mPos, let length);
 		return Fail(kind, message, mPos, length);
+	}
+
+	/// The character at `pos` (which must be available) for an error message, its whole sequence read
+	/// first so that a stream describes it as memory does.
+	void AppendCharDescription(String message, int pos, out int length)
+	{
+		AvailN(pos, Math.Max(Utf8.SequenceLength(mData[pos]), 1));
+		Hex.AppendCharDescription(message, mData, pos, mEnd, out length);
 	}
 
 	void Warn(YamlWarningKind kind, StringView message, int offset)

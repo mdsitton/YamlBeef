@@ -50,6 +50,35 @@ class YamlTestStream : Stream
 
 static class YamlTestUtil
 {
+	/// `utf8` in UTF-16 or UTF-32 (`unit` 2 or 4 bytes), little- or big-endian, with a byte order mark
+	/// when `bom`.
+	public static void Encode(StringView utf8, int unit, bool bigEndian, bool bom, String output)
+	{
+		void Unit(uint32 value)
+		{
+			for (int i < unit)
+			{
+				int shift = bigEndian ? (unit - 1 - i) * 8 : i * 8;
+				output.Append((char8)((value >> shift) & 0xFF));
+			}
+		}
+		if (bom)
+			Unit(0xFEFF);
+		int p = 0;
+		while (p < utf8.Length)
+		{
+			uint32 cp = (uint32)FormatCore.Utf8.Decode(utf8.Ptr, p, let length);
+			p += length;
+			if (unit == 2 && cp >= 0x10000)
+			{
+				Unit(0xD800 + ((cp - 0x10000) >> 10));
+				Unit(0xDC00 + ((cp - 0x10000) & 0x3FF));
+			}
+			else
+				Unit(cp);
+		}
+	}
+
 	/// The events of `reader` in the yaml-test-suite's notation, one per line, then on failure
 	/// `error line:column Kind`, then the warnings as `warning line:column Kind`.
 	public static void Trace(YamlReader reader, String output)

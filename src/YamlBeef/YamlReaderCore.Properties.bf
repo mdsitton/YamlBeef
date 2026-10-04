@@ -69,6 +69,7 @@ extension YamlReaderCore<TCursor>
 		mPos++;
 		int nameStart = mText.Length;
 		Try!(ScanName(start, "An alias"));
+		NoteNode();
 		ref EventRecord record = ref AddEvent(.Alias, start);
 		record.mValue = (int32)nameStart;
 		record.mValueLength = (int32)(mText.Length - nameStart);
