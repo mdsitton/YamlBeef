@@ -120,6 +120,19 @@ static uint64_t num_bits(double d)
 	return u;
 }
 
+typedef struct
+{
+	long docs, maps, seqs, keys, strings, numbers, trues, falses, nulls, others, chars;
+	uint64_t numsum; // wrapping sum of num_bits
+} value_check_t;
+
+static void print_value_check(const value_check_t *c)
+{
+	printf("check-value: %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %016llx\n", c->docs, c->maps, c->seqs, c->keys,
+		c->strings, c->numbers, c->trues, c->falses, c->nulls, c->others, c->chars, (unsigned long long)c->numsum);
+	fflush(stdout);
+}
+
 // ---- The suite protocol (see ../suite.py) ----
 
 // Appends a scalar value in test.event's escaped form to `out` (a FILE)

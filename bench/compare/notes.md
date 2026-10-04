@@ -42,6 +42,14 @@ exactly what its columns time):
     - typed reads the Tree into structs.
     - preserve keeps scalar and flow styles but drops comments.
   - yaml-cpp 0.9.0: EventHandler, Node (LoadAll), Emitter, and typed through as<T>/convert<>.
+  - Glaze v9.0.0 (header-only, C++23), its YAML reader and writer (`glaze/yaml.hpp`).
+    - native = `glz::generic` (doubles, strings, bools, ordered maps); typed = the Deployment structs
+      through `glz::meta` reflection; emit = `write_yaml` of every document after a `---`.
+    - Its reader takes one document: it stops at the next `---` and reports how far it read
+      (`error_ctx::count`), so the harness reads a stream document by document from that offset,
+      stepping over a `...` line. Its docs list no multi-document streams and no merge keys.
+    - No event API and no style-keeping tree: events, tree and preserve are n/a; the suite is
+      accept/reject through the generic reader.
 - **Rust 1.98.1:**
   - saphyr 0.1.0 and saphyr-parser 0.1.0. Yaml resolves scalars, so the tree prints a value line.
   - yaml-rust2 0.13.0.
@@ -109,6 +117,13 @@ traced to the library, not the harness):
 - **yaml-cpp:**
   - Drops one trailing line break of `>+` folded scalars (text).
   - LoadAll stops at the first `--- null` document (multidoc: 1,842 of 2,025 documents).
+- **Glaze v9.0.0:**
+  - Rejects a plain scalar that starts with `~` followed by more text (`path: ~/.cabal`, a string):
+    workflows. Its writer emits such strings plain, so emit and roundtrip of ansible
+    (`dest: ~/kube-flannel-vagrant.yml`) write text its own reader rejects.
+  - Rejects a comment line between a bare `-` and the item's block mapping (`-\n  # c\n  k: v\n`;
+    `- # c` on the dash line is fine): config, multidoc and small.
+  - deep exceeds its maximum recursion depth.
 - **saphyr 0.1.0** reads an empty value (`key:`) as the string "" instead of null, which hits every
   input with an empty value.
 - **serde_yaml** reads `True` as a string (ansible).

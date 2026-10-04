@@ -19,6 +19,15 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 Partial rerun on 2026-10-03 (ONLY='ruamel.yaml round-trip|PyYAML compose', inputs: k8s openapi config flow anchors multidoc small deployments; tracks: tree; load average 6.57 at
 the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 
+Partial rerun on 2026-10-03 (ONLY='glaze.*', inputs: k8s openapi helm compose ansible workflows config flow text anchors multidoc deep small deployments; tracks: events tree native typed emit roundtrip preserve suite; load average 6.29 at
+the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
+
+Partial rerun on 2026-10-03 (ONLY='glaze.*', inputs: k8s openapi helm compose ansible workflows config flow text anchors multidoc deep small deployments; tracks: events tree native typed emit roundtrip preserve suite; load average 16.69 at
+the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
+
+Partial rerun on 2026-10-03 (ONLY='glaze.*', inputs: k8s openapi helm compose ansible workflows config flow text anchors multidoc deep small deployments; tracks: native typed emit roundtrip; load average 29.70 at
+the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
+
 ## 1. Events: syntax only, every event, no objects
 
 ### Events: MB/s
@@ -130,146 +139,146 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 
 ### Native: MB/s
 
-| input | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| k8s | 52.5 | 23.9 | 23.2 | 12.7 | 32.3 | 32.2 | 53.1 | 23.3 | 10.1 | 0.90 | 5.40 | 53.6 | 6.90 | 72.6 | 0.70~ | 4.20 | 8.40 | 6.00 |
-| openapi | 36.3 | 20.6 | 20.7 | 10.4 | 23.2 | 24.7 | 41.5 | 16.9 | 7.40 | 0.80 | 3.90 | 40.8 | 5.00 | 50.0 | 0.50~ | 3.20 | 6.10 | 4.30 |
-| helm | 73.2 | 23.4 | 37.1 | 23.6 | 55.9 | 59.5 | FAIL | 21.3 | 21.0 | 1.30 | 9.90 | 98.9 | 7.30 | 103.6 | 0.95 | 7.40 | 13.9 | 11.6 |
-| compose | 24.3 | 15.4 | 11.8 | 8.90 | 17.8 | 18.6 | 26.1 | 2.80 | 5.40 | 0.50 | 2.50 | 28.3 | 3.20 | 39.1 | 0.30 | 2.10 | FAIL | FAIL |
-| ansible | FAIL | FAIL | FAIL | FAIL | 18.6 | 19.4 | FAIL | FAIL | 5.80 | 0.60 | 2.80 | 29.9 | 3.30 | FAIL | 0.30 | 2.20 | 3.50 | 2.90 |
-| workflows | 46.2 | 15.8 | 16.0 | FAIL | 34.8 | 38.2 | 46.0 | FAIL | 12.0 | 1.00 | 4.90 | 56.1 | 6.20 | 69.4 | 0.60 | 4.30 | 7.10 | 6.00 |
-| config | 35.0 | 16.8 | 17.1 | FAIL | 19.4 | 19.4 | FAIL | FAIL | 5.90 | 0.70~ | 2.40 | 24.3 | 4.00 | 40.9 | 0.40~ | 3.00 | 6.00 | 4.60 |
-| flow | 26.9 | 10.1 | 10.0 | 6.80 | 13.2 | 13.9 | FAIL | FAIL | 4.10 | 0.50~ | 1.80 | 27.1 | 2.30 | 23.0 | 0.20~ | 1.90 | 4.10 | 3.30 |
-| text | 64.3 | 42.4 | 30.2 | 12.8 | 49.3 | 53.7 | FAIL | 14.6 | 28.6 | 1.80 | 15.8 | 73.2 | 18.6 | 86.0 | 1.30 | 14.5 | 24.4 | 18.4 |
-| anchors | 14.2 | 5.60 | 6.50 | FAIL | 16.5 | 17.4 | FAIL | FAIL | 5.90 | 0.60 | 2.70 | 21.1 | 2.50 | 33.1 | 0.30~ | 2.10 | 4.10 | 3.10 |
-| multidoc | 26.9 | 9.30 | 11.2 | FAIL | 18.0 | 17.8 | FAIL | FAIL | 5.70 | 0.60 | 2.40 | 26.4 | 3.20 | 33.6 | 0.30~ | 2.30 | 4.30 | 3.40 |
-| deep | 39.8 | 14.1 | 13.1 | FAIL | 20.0 | 21.3 | FAIL | FAIL | 6.70 | 0.70 | 3.30 | 40.3 | 4.80 | 48.7 | 0.50 | 2.70 | 5.60 | 4.50 |
-| small | 21.9 | 8.00 | 8.20 | FAIL | 12.9 | 13.7 | FAIL | FAIL | 3.80 | 0.50 | 1.10 | 18.9 | 2.40 | 27.2 | 0.20~ | 1.30 | 1.80 | 1.80 |
-| deployments | 19.7 | 8.50 | 8.10 | 4.60 | 10.8 | 13.5 | 25.8 | FAIL | 4.20 | 0.40~ | 1.60 | 13.7 | 1.60 | 11.8 | 0.20~ | 1.30 | 3.10 | 2.40 |
+| input | glaze generic | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| k8s | 121.6 | 52.5 | 23.9 | 23.2 | 12.7 | 32.3 | 32.2 | 53.1 | 23.3 | 10.1 | 0.90 | 5.40 | 53.6 | 6.90 | 72.6 | 0.70~ | 4.20 | 8.40 | 6.00 |
+| openapi | 100.2 | 36.3 | 20.6 | 20.7 | 10.4 | 23.2 | 24.7 | 41.5 | 16.9 | 7.40 | 0.80 | 3.90 | 40.8 | 5.00 | 50.0 | 0.50~ | 3.20 | 6.10 | 4.30 |
+| helm | 301.6 | 73.2 | 23.4 | 37.1 | 23.6 | 55.9 | 59.5 | FAIL | 21.3 | 21.0 | 1.30 | 9.90 | 98.9 | 7.30 | 103.6 | 0.95 | 7.40 | 13.9 | 11.6 |
+| compose | 87.0 | 24.3 | 15.4 | 11.8 | 8.90 | 17.8 | 18.6 | 26.1 | 2.80 | 5.40 | 0.50 | 2.50 | 28.3 | 3.20 | 39.1 | 0.30 | 2.10 | FAIL | FAIL |
+| ansible | 78.0 | FAIL | FAIL | FAIL | FAIL | 18.6 | 19.4 | FAIL | FAIL | 5.80 | 0.60 | 2.80 | 29.9 | 3.30 | FAIL | 0.30 | 2.20 | 3.50 | 2.90 |
+| workflows | FAIL | 46.2 | 15.8 | 16.0 | FAIL | 34.8 | 38.2 | 46.0 | FAIL | 12.0 | 1.00 | 4.90 | 56.1 | 6.20 | 69.4 | 0.60 | 4.30 | 7.10 | 6.00 |
+| config | FAIL | 35.0 | 16.8 | 17.1 | FAIL | 19.4 | 19.4 | FAIL | FAIL | 5.90 | 0.70~ | 2.40 | 24.3 | 4.00 | 40.9 | 0.40~ | 3.00 | 6.00 | 4.60 |
+| flow | 51.4 | 26.9 | 10.1 | 10.0 | 6.80 | 13.2 | 13.9 | FAIL | FAIL | 4.10 | 0.50~ | 1.80 | 27.1 | 2.30 | 23.0 | 0.20~ | 1.90 | 4.10 | 3.30 |
+| text | 164.3 | 64.3 | 42.4 | 30.2 | 12.8 | 49.3 | 53.7 | FAIL | 14.6 | 28.6 | 1.80 | 15.8 | 73.2 | 18.6 | 86.0 | 1.30 | 14.5 | 24.4 | 18.4 |
+| anchors | 7.30 | 14.2 | 5.60 | 6.50 | FAIL | 16.5 | 17.4 | FAIL | FAIL | 5.90 | 0.60 | 2.70 | 21.1 | 2.50 | 33.1 | 0.30~ | 2.10 | 4.10 | 3.10 |
+| multidoc | FAIL | 26.9 | 9.30 | 11.2 | FAIL | 18.0 | 17.8 | FAIL | FAIL | 5.70 | 0.60 | 2.40 | 26.4 | 3.20 | 33.6 | 0.30~ | 2.30 | 4.30 | 3.40 |
+| deep | FAIL | 39.8 | 14.1 | 13.1 | FAIL | 20.0 | 21.3 | FAIL | FAIL | 6.70 | 0.70 | 3.30 | 40.3 | 4.80 | 48.7 | 0.50 | 2.70 | 5.60 | 4.50 |
+| small | FAIL | 21.9 | 8.00 | 8.20 | FAIL | 12.9 | 13.7 | FAIL | FAIL | 3.80 | 0.50 | 1.10 | 18.9 | 2.40 | 27.2 | 0.20~ | 1.30 | 1.80 | 1.80 |
+| deployments | 43.8 | 19.7 | 8.50 | 8.10 | 4.60 | 10.8 | 13.5 | 25.8 | FAIL | 4.20 | 0.40~ | 1.60 | 13.7 | 1.60 | 11.8 | 0.20~ | 1.30 | 3.10 | 2.40 |
 
 ### Native: peak RSS (MiB)
 
-| input | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| k8s | 22.4 | 41.2 | 39.2 | 102.4 | 661.4 | 804.1 | 641.5 | 153.0 | 47.4 | 55.4 | 48.3 | 214.5 | 285.2 | 20.9 | 108.6 | 103.0 | 14.1 | 10.3 |
-| openapi | 28.9 | 47.3 | 47.0 | 102.4 | 790.6 | 784.1 | 615.8 | 191.9 | 52.8 | 65.9 | 54.0 | 218.1 | 329.7 | 20.2 | 120.3 | 100.8 | 12.8 | 11.0 |
-| helm | 4.7 | 12.6 | 14.5 | 19.1 | 571.7 | 521.9 | FAIL | 57.6 | 19.8 | 20.5 | 22.8 | 104.9 | 175.2 | 10.8 | 23.3 | 20.3 | 7.6 | 4.0 |
-| compose | 4.2 | 13.6 | 13.8 | 14.8 | 426.4 | 426.1 | 615.1 | 56.6 | 17.3 | 17.1 | 19.6 | 95.2 | 163.6 | 10.4 | 17.7 | 17.7 | FAIL | FAIL |
-| ansible | FAIL | FAIL | FAIL | FAIL | 583.6 | 507.0 | FAIL | FAIL | 17.9 | 17.4 | 20.8 | 127.4 | 171.2 | FAIL | 23.3 | 22.4 | 6.5 | 3.6 |
-| workflows | 6.0 | 14.4 | 14.5 | FAIL | 636.2 | 619.2 | 664.6 | FAIL | 19.4 | 19.0 | 23.7 | 98.5 | 139.0 | 12.1 | 17.1 | 17.4 | 8.3 | 6.7 |
-| config | 34.1 | 61.3 | 58.7 | FAIL | 795.1 | 777.6 | FAIL | FAIL | 77.2 | 101.9 | 81.1 | 272.4 | 397.8 | 22.6 | 197.8 | 136.5 | 18.9 | 15.2 |
-| flow | 29.2 | 120.4 | 43.2 | 156.3 | 781.3 | 826.9 | FAIL | FAIL | 55.3 | 69.8 | 57.6 | 265.9 | 406.7 | 23.9 | 266.6 | 150.3 | 17.0 | 13.9 |
-| text | 8.7 | 18.6 | 18.3 | 38.4 | 396.0 | 723.5 | FAIL | 120.2 | 30.4 | 33.9 | 38.9 | 180.2 | 227.7 | 13.0 | 61.1 | 32.0 | 9.4 | 7.4 |
-| anchors | 41.4 | 40.4 | 40.4 | FAIL | 652.8 | 638.4 | FAIL | FAIL | 28.9 | 30.5 | 32.1 | 253.4 | 289.5 | 18.3 | 141.3 | 101.9 | 13.5 | 11.1 |
-| multidoc | 12.6 | 18.6 | 18.7 | FAIL | 650.1 | 654.0 | FAIL | FAIL | 28.6 | 29.2 | 36.7 | 246.9 | 266.7 | 17.7 | 133.7 | 96.0 | 13.5 | 10.9 |
-| deep | 15.0 | 24.9 | 24.8 | FAIL | 345.3 | 780.3 | FAIL | FAIL | 33.1 | 38.4 | 36.0 | 192.6 | 249.9 | 14.5 | 50.7 | 52.2 | 9.5 | 6.6 |
-| small | 17.6 | 14.5 | 14.8 | FAIL | 631.2 | 629.9 | FAIL | FAIL | 28.9 | 27.2 | 40.9 | 198.6 | 199.0 | 20.4 | 26.7 | 26.9 | 13.9 | 8.6 |
-| deployments | 23.3 | 32.3 | 31.5 | 149.7 | 639.2 | 625.7 | 639.7 | FAIL | 36.2 | 40.1 | 45.1 | 267.4 | 253.1 | 27.7 | 209.5 | 178.1 | 17.9 | 14.6 |
+| input | glaze generic | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| k8s | 11.7 | 22.4 | 41.2 | 39.2 | 102.4 | 661.4 | 804.1 | 641.5 | 153.0 | 47.4 | 55.4 | 48.3 | 214.5 | 285.2 | 20.9 | 108.6 | 103.0 | 14.1 | 10.3 |
+| openapi | 11.3 | 28.9 | 47.3 | 47.0 | 102.4 | 790.6 | 784.1 | 615.8 | 191.9 | 52.8 | 65.9 | 54.0 | 218.1 | 329.7 | 20.2 | 120.3 | 100.8 | 12.8 | 11.0 |
+| helm | 5.2 | 4.7 | 12.6 | 14.5 | 19.1 | 571.7 | 521.9 | FAIL | 57.6 | 19.8 | 20.5 | 22.8 | 104.9 | 175.2 | 10.8 | 23.3 | 20.3 | 7.6 | 4.0 |
+| compose | 5.0 | 4.2 | 13.6 | 13.8 | 14.8 | 426.4 | 426.1 | 615.1 | 56.6 | 17.3 | 17.1 | 19.6 | 95.2 | 163.6 | 10.4 | 17.7 | 17.7 | FAIL | FAIL |
+| ansible | 5.2 | FAIL | FAIL | FAIL | FAIL | 583.6 | 507.0 | FAIL | FAIL | 17.9 | 17.4 | 20.8 | 127.4 | 171.2 | FAIL | 23.3 | 22.4 | 6.5 | 3.6 |
+| workflows | FAIL | 6.0 | 14.4 | 14.5 | FAIL | 636.2 | 619.2 | 664.6 | FAIL | 19.4 | 19.0 | 23.7 | 98.5 | 139.0 | 12.1 | 17.1 | 17.4 | 8.3 | 6.7 |
+| config | FAIL | 34.1 | 61.3 | 58.7 | FAIL | 795.1 | 777.6 | FAIL | FAIL | 77.2 | 101.9 | 81.1 | 272.4 | 397.8 | 22.6 | 197.8 | 136.5 | 18.9 | 15.2 |
+| flow | 12.7 | 29.2 | 120.4 | 43.2 | 156.3 | 781.3 | 826.9 | FAIL | FAIL | 55.3 | 69.8 | 57.6 | 265.9 | 406.7 | 23.9 | 266.6 | 150.3 | 17.0 | 13.9 |
+| text | 7.4 | 8.7 | 18.6 | 18.3 | 38.4 | 396.0 | 723.5 | FAIL | 120.2 | 30.4 | 33.9 | 38.9 | 180.2 | 227.7 | 13.0 | 61.1 | 32.0 | 9.4 | 7.4 |
+| anchors | 23.9 | 41.4 | 40.4 | 40.4 | FAIL | 652.8 | 638.4 | FAIL | FAIL | 28.9 | 30.5 | 32.1 | 253.4 | 289.5 | 18.3 | 141.3 | 101.9 | 13.5 | 11.1 |
+| multidoc | FAIL | 12.6 | 18.6 | 18.7 | FAIL | 650.1 | 654.0 | FAIL | FAIL | 28.6 | 29.2 | 36.7 | 246.9 | 266.7 | 17.7 | 133.7 | 96.0 | 13.5 | 10.9 |
+| deep | FAIL | 15.0 | 24.9 | 24.8 | FAIL | 345.3 | 780.3 | FAIL | FAIL | 33.1 | 38.4 | 36.0 | 192.6 | 249.9 | 14.5 | 50.7 | 52.2 | 9.5 | 6.6 |
+| small | FAIL | 17.6 | 14.5 | 14.8 | FAIL | 631.2 | 629.9 | FAIL | FAIL | 28.9 | 27.2 | 40.9 | 198.6 | 199.0 | 20.4 | 26.7 | 26.9 | 13.9 | 8.6 |
+| deployments | 14.5 | 23.3 | 32.3 | 31.5 | 149.7 | 639.2 | 625.7 | 639.7 | FAIL | 36.2 | 40.1 | 45.1 | 267.4 | 253.1 | 27.7 | 209.5 | 178.1 | 17.9 | 14.6 |
 
 ### Native: ns per stream (batch inputs)
 
-| input | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| workflows | 46306 | 135879 | 134139 | FAIL | 61468 | 56046 | 46514 | FAIL | 179156 | 2179844 | 441468 | 38139 | 348046 | 30850 | 3438260 | 502428 | 299896 | 359277 |
-| small | 11103 | 30438 | 29727 | FAIL | 18844 | 17823 | FAIL | FAIL | 63833 | 538657 | 218458 | 12918 | 103159 | 8960 | 1097209~ | 187795 | 137209 | 132286 |
+| input | glaze generic | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| workflows | FAIL | 46306 | 135879 | 134139 | FAIL | 61468 | 56046 | 46514 | FAIL | 179156 | 2179844 | 441468 | 38139 | 348046 | 30850 | 3438260 | 502428 | 299896 | 359277 |
+| small | FAIL | 11103 | 30438 | 29727 | FAIL | 18844 | 17823 | FAIL | FAIL | 63833 | 538657 | 218458 | 12918 | 103159 | 8960 | 1097209~ | 187795 | 137209 | 132286 |
 
 ### Native: schema matched (inputs where YAML 1.1 and 1.2 Core differ)
 
-| input | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| ansible | FAIL | FAIL | FAIL | FAIL | 1.2 Core | 1.1 | FAIL | FAIL | 1.1 | 1.1 | 1.2 Core | 1.2 Core | 1.2 Core | FAIL | 1.2 Core | 1.2 Core | 1.1 | 1.1 |
+| input | glaze generic | serde_yaml Value | yaml.v4 any | yaml.v3 any | goccy any | SnakeYAML Engine load | SnakeYAML load | Jackson Object | YamlDotNet object | PyYAML CSafeLoader | PyYAML SafeLoader | ruamel.yaml safe | js-yaml | yaml toJS | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| ansible | 1.2 Core | FAIL | FAIL | FAIL | FAIL | 1.2 Core | 1.1 | FAIL | FAIL | 1.1 | 1.1 | 1.2 Core | 1.2 Core | 1.2 Core | FAIL | 1.2 Core | 1.2 Core | 1.1 | 1.1 |
 
 ## 4. Typed: YAML into known structs (the Deployment model)
 
 ### Typed: MB/s
 
-| input | rapidyaml | yaml-cpp convert | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# |
-| deployments | 119.7 | 7.40 | 31.6 | 14.6 | 12.6 | 12.0 | 6.10 | 15.7 | 24.5 | 8.90 |
+| input | rapidyaml | yaml-cpp convert | glaze | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# |
+| deployments | 119.7 | 7.40 | 77.0 | 31.6 | 14.6 | 12.6 | 12.0 | 6.10 | 15.7 | 24.5 | 8.90 |
 
 ### Typed: peak RSS (MiB)
 
-| input | rapidyaml | yaml-cpp convert | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# |
-| deployments | 45.1 | 68.1 | 10.0 | 10.5 | 17.1 | 16.2 | 143.8 | 643.6 | 636.9 | 92.1 |
+| input | rapidyaml | yaml-cpp convert | glaze | serde_yaml | serde-saphyr | yaml.v4 | yaml.v3 | goccy | SnakeYAML | Jackson databind | YamlDotNet |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C++ | C++ | C++ | Rust | Rust | Go | Go | Go | Java | Java | C# |
+| deployments | 45.1 | 68.1 | 12.0 | 10.0 | 10.5 | 17.1 | 16.2 | 143.8 | 643.6 | 636.9 | 92.1 |
 
 ## 5. Emit: an existing tree/object to YAML text
 
 ### Emit: MB/s of output
 
-| input | libyaml | libfyaml | rapidyaml | yaml-cpp | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C | C | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| k8s | 226.7 | 145.3 | 1760.5 | 17.6 | 130.4 | 126.0 | 120.7 | 26.1 | 41.3 | 10.5 | 6.90 | 14.2 | 38.6 | 53.0 | 9.90 | 1.60 | 2.25 | 20.8 | 7.00 | 18.3 | 1.30 | 2.20 | FAIL | FAIL |
-| openapi | 139.6 | 90.6 | 1073.1 | 8.20 | 90.7 | 127.7 | 60.6 | 12.0 | 17.8 | 8.20 | 8.40 | 14.3 | FAIL | 46.7 | 8.10 | 1.30 | 2.70 | 24.3 | 9.20 | 35.2 | 0.90 | 2.30 | FAIL | FAIL |
-| helm | 104.3 | 130.5 | 616.0 | 7.30 | FAIL | 153.5 | 57.0 | 8.60 | 9.50 | 6.00 | 6.20 | 13.3 | FAIL | 38.8 | 5.10 | 0.85 | 1.60 | 17.5 | 5.80 | 26.3 | 0.50 | 1.40 | FAIL | FAIL |
-| compose | 101.4 | 136.0 | 633.4 | 7.20 | FAIL | 145.9 | 52.1 | 9.10 | 14.0 | 7.95 | 6.30 | 12.3 | 33.5 | 36.3 | 5.20 | 0.80 | 1.60 | 15.7 | 5.70 | 28.2 | 0.55 | 1.30 | FAIL | FAIL |
-| ansible | 95.3 | 131.4 | 619.8 | 7.00 | FAIL | 143.5 | FAIL | FAIL | FAIL | FAIL | 6.30 | 12.9 | FAIL | 36.4 | 5.60 | 0.85 | 1.80 | 17.3 | 6.20 | FAIL | 0.60 | 1.30 | 4.70 | 3.60 |
-| workflows | 98.6 | 97.2 | 691.4 | 7.10 | FAIL | 143.8 | 53.7 | 11.9 | FAIL | FAIL | 7.30 | 14.6 | 31.8 | 37.0 | 6.20 | 0.90 | 1.90 | 18.5 | 6.50 | 30.8 | 0.60 | 1.60 | 4.80 | 4.00 |
-| config | 109.6 | FAIL | 655.3 | 9.40 | FAIL | 141.8 | 61.0 | 15.8 | 24.3 | FAIL | 6.90 | 12.1 | FAIL | 46.6 | 6.20 | 1.20 | 1.80 | 16.7 | 8.60 | 27.1 | FAIL | FAIL | FAIL | FAIL |
-| flow | 77.2 | 84.5 | 478.4 | 5.00 | 127.5 | 119.7 | 42.6 | 10.1 | 12.7 | FAIL | 4.60 | 9.00 | FAIL | 33.7 | 3.70 | 0.70 | 1.10 | 11.3 | 4.60 | 16.3 | FAIL | FAIL | FAIL | FAIL |
-| text | FAIL | FAIL | FAIL | FAIL | 464.8 | 320.9 | 76.6 | FAIL | FAIL | FAIL | 23.7 | 24.7 | FAIL | 46.0 | 25.2 | 1.70 | 11.8 | 29.0 | FAIL | 74.9 | 3.00 | 7.00 | 22.6 | 18.5 |
-| anchors | 94.9 | FAIL | 537.9 | 7.30 | FAIL | 141.3 | 55.0 | 13.7 | 21.4 | FAIL | 7.10 | 12.2 | FAIL | 40.9 | 6.30 | 0.90 | 2.00 | 15.3 | 5.90 | 22.2 | FAIL | FAIL | FAIL | FAIL |
-| multidoc | 85.7 | FAIL | 465.6 | FAIL | FAIL | 154.4 | 45.3 | 12.1 | 15.2 | FAIL | 6.80 | 12.0 | FAIL | 36.1 | 5.40 | 0.90 | 1.70 | 13.0 | 3.30 | 25.4 | FAIL | FAIL | FAIL | FAIL |
+| input | libyaml | libfyaml | rapidyaml | yaml-cpp | glaze | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C | C | C++ | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| k8s | 226.7 | 145.3 | 1760.5 | 17.6 | 275.4 | 130.4 | 126.0 | 120.7 | 26.1 | 41.3 | 10.5 | 6.90 | 14.2 | 38.6 | 53.0 | 9.90 | 1.60 | 2.25 | 20.8 | 7.00 | 18.3 | 1.30 | 2.20 | FAIL | FAIL |
+| openapi | 139.6 | 90.6 | 1073.1 | 8.20 | 209.9 | 90.7 | 127.7 | 60.6 | 12.0 | 17.8 | 8.20 | 8.40 | 14.3 | FAIL | 46.7 | 8.10 | 1.30 | 2.70 | 24.3 | 9.20 | 35.2 | 0.90 | 2.30 | FAIL | FAIL |
+| helm | 104.3 | 130.5 | 616.0 | 7.30 | 290.2 | FAIL | 153.5 | 57.0 | 8.60 | 9.50 | 6.00 | 6.20 | 13.3 | FAIL | 38.8 | 5.10 | 0.85 | 1.60 | 17.5 | 5.80 | 26.3 | 0.50 | 1.40 | FAIL | FAIL |
+| compose | 101.4 | 136.0 | 633.4 | 7.20 | 262.9 | FAIL | 145.9 | 52.1 | 9.10 | 14.0 | 7.95 | 6.30 | 12.3 | 33.5 | 36.3 | 5.20 | 0.80 | 1.60 | 15.7 | 5.70 | 28.2 | 0.55 | 1.30 | FAIL | FAIL |
+| ansible | 95.3 | 131.4 | 619.8 | 7.00 | FAIL | FAIL | 143.5 | FAIL | FAIL | FAIL | FAIL | 6.30 | 12.9 | FAIL | 36.4 | 5.60 | 0.85 | 1.80 | 17.3 | 6.20 | FAIL | 0.60 | 1.30 | 4.70 | 3.60 |
+| workflows | 98.6 | 97.2 | 691.4 | 7.10 | FAIL | FAIL | 143.8 | 53.7 | 11.9 | FAIL | FAIL | 7.30 | 14.6 | 31.8 | 37.0 | 6.20 | 0.90 | 1.90 | 18.5 | 6.50 | 30.8 | 0.60 | 1.60 | 4.80 | 4.00 |
+| config | 109.6 | FAIL | 655.3 | 9.40 | FAIL | FAIL | 141.8 | 61.0 | 15.8 | 24.3 | FAIL | 6.90 | 12.1 | FAIL | 46.6 | 6.20 | 1.20 | 1.80 | 16.7 | 8.60 | 27.1 | FAIL | FAIL | FAIL | FAIL |
+| flow | 77.2 | 84.5 | 478.4 | 5.00 | 183.9 | 127.5 | 119.7 | 42.6 | 10.1 | 12.7 | FAIL | 4.60 | 9.00 | FAIL | 33.7 | 3.70 | 0.70 | 1.10 | 11.3 | 4.60 | 16.3 | FAIL | FAIL | FAIL | FAIL |
+| text | FAIL | FAIL | FAIL | FAIL | 191.8 | 464.8 | 320.9 | 76.6 | FAIL | FAIL | FAIL | 23.7 | 24.7 | FAIL | 46.0 | 25.2 | 1.70 | 11.8 | 29.0 | FAIL | 74.9 | 3.00 | 7.00 | 22.6 | 18.5 |
+| anchors | 94.9 | FAIL | 537.9 | 7.30 | 193.2 | FAIL | 141.3 | 55.0 | 13.7 | 21.4 | FAIL | 7.10 | 12.2 | FAIL | 40.9 | 6.30 | 0.90 | 2.00 | 15.3 | 5.90 | 22.2 | FAIL | FAIL | FAIL | FAIL |
+| multidoc | 85.7 | FAIL | 465.6 | FAIL | FAIL | FAIL | 154.4 | 45.3 | 12.1 | 15.2 | FAIL | 6.80 | 12.0 | FAIL | 36.1 | 5.40 | 0.90 | 1.70 | 13.0 | 3.30 | 25.4 | FAIL | FAIL | FAIL | FAIL |
 
 ### Emit: peak RSS (MiB)
 
-| input | libyaml | libfyaml | rapidyaml | yaml-cpp | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C | C | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| k8s | 11.9 | 41.5 | 40.5 | 67.8 | 23.5 | 16.9 | 24.1 | 130.7 | 133.4 | 100.7 | 1712.4 | 682.6 | 301.5 | 161.2 | 57.0 | 67.2 | 60.5 | 265.4 | 268.8 | 35.9 | 123.4 | 116.9 | FAIL | FAIL |
-| openapi | 12.2 | 36.1 | 38.3 | 70.6 | 22.9 | 15.9 | 32.4 | 153.2 | 125.5 | 105.0 | 2102.1 | 824.3 | FAIL | 191.1 | 69.5 | 93.8 | 77.0 | 256.9 | 257.2 | 33.9 | 130.6 | 115.2 | FAIL | FAIL |
-| helm | 2.9 | 4.5 | 5.7 | 8.3 | FAIL | 4.1 | 4.8 | 16.5 | 16.4 | 16.5 | 599.0 | 287.2 | FAIL | 62.2 | 20.1 | 20.3 | 21.6 | 125.7 | 170.0 | 11.4 | 23.7 | 20.7 | FAIL | FAIL |
-| compose | 2.5 | 3.5 | 5.2 | 6.6 | FAIL | 3.7 | 4.2 | 14.2 | 14.1 | 14.6 | 588.0 | 267.3 | 238.4 | 58.7 | 17.5 | 17.3 | 20.1 | 77.9 | 77.3 | 10.6 | 18.1 | 18.0 | FAIL | FAIL |
-| ansible | 2.9 | 5.6 | 6.3 | 10.1 | FAIL | 4.5 | FAIL | FAIL | FAIL | FAIL | 614.9 | 273.0 | FAIL | 65.4 | 18.5 | 18.2 | 22.9 | 80.8 | 98.1 | FAIL | 24.5 | 23.5 | 9.9 | 5.5 |
-| workflows | 6.7 | 11.1 | 7.1 | 11.4 | FAIL | 6.2 | 6.2 | 14.9 | FAIL | FAIL | 663.8 | 459.1 | 504.8 | 147.1 | 20.9 | 20.4 | 25.6 | 100.0 | 102.2 | 13.2 | 19.2 | 19.6 | 30.8 | 5.8 |
-| config | 14.5 | FAIL | 40.7 | 98.2 | FAIL | 19.0 | 35.8 | 194.5 | 140.1 | FAIL | 2127.9 | 768.1 | FAIL | 201.8 | 94.7 | 128.4 | 105.6 | 282.6 | 413.5 | 38.7 | FAIL | FAIL | FAIL | FAIL |
-| flow | 14.1 | 53.7 | 64.5 | 105.1 | 43.1 | 31.9 | 35.1 | 214.2 | 185.1 | FAIL | 2110.0 | 820.6 | FAIL | 201.7 | 68.7 | 83.4 | 73.0 | 255.1 | 416.4 | 41.7 | FAIL | FAIL | FAIL | FAIL |
-| text | FAIL | FAIL | FAIL | FAIL | 8.8 | 7.9 | 9.4 | FAIL | FAIL | FAIL | 799.6 | 346.0 | FAIL | 100.8 | 38.2 | 46.9 | 73.1 | 180.0 | FAIL | 17.0 | 65.7 | 37.2 | 13.9 | 13.6 |
-| anchors | 10.6 | FAIL | 65.7 | 63.5 | FAIL | 46.7 | 49.5 | 432.3 | 421.1 | FAIL | 1689.5 | 655.2 | FAIL | 163.6 | 35.8 | 41.8 | 47.8 | 190.2 | 246.7 | 28.4 | FAIL | FAIL | FAIL | FAIL |
-| multidoc | 11.9 | FAIL | 35.8 | FAIL | FAIL | 12.8 | 13.6 | 113.0 | 97.5 | FAIL | 900.0 | 327.8 | FAIL | 168.2 | 35.0 | 38.1 | 49.8 | 190.0 | 287.3 | 27.4 | FAIL | FAIL | FAIL | FAIL |
+| input | libyaml | libfyaml | rapidyaml | yaml-cpp | glaze | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C | C | C++ | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| k8s | 11.9 | 41.5 | 40.5 | 67.8 | 21.0 | 23.5 | 16.9 | 24.1 | 130.7 | 133.4 | 100.7 | 1712.4 | 682.6 | 301.5 | 161.2 | 57.0 | 67.2 | 60.5 | 265.4 | 268.8 | 35.9 | 123.4 | 116.9 | FAIL | FAIL |
+| openapi | 12.2 | 36.1 | 38.3 | 70.6 | 20.2 | 22.9 | 15.9 | 32.4 | 153.2 | 125.5 | 105.0 | 2102.1 | 824.3 | FAIL | 191.1 | 69.5 | 93.8 | 77.0 | 256.9 | 257.2 | 33.9 | 130.6 | 115.2 | FAIL | FAIL |
+| helm | 2.9 | 4.5 | 5.7 | 8.3 | 5.4 | FAIL | 4.1 | 4.8 | 16.5 | 16.4 | 16.5 | 599.0 | 287.2 | FAIL | 62.2 | 20.1 | 20.3 | 21.6 | 125.7 | 170.0 | 11.4 | 23.7 | 20.7 | FAIL | FAIL |
+| compose | 2.5 | 3.5 | 5.2 | 6.6 | 4.9 | FAIL | 3.7 | 4.2 | 14.2 | 14.1 | 14.6 | 588.0 | 267.3 | 238.4 | 58.7 | 17.5 | 17.3 | 20.1 | 77.9 | 77.3 | 10.6 | 18.1 | 18.0 | FAIL | FAIL |
+| ansible | 2.9 | 5.6 | 6.3 | 10.1 | FAIL | FAIL | 4.5 | FAIL | FAIL | FAIL | FAIL | 614.9 | 273.0 | FAIL | 65.4 | 18.5 | 18.2 | 22.9 | 80.8 | 98.1 | FAIL | 24.5 | 23.5 | 9.9 | 5.5 |
+| workflows | 6.7 | 11.1 | 7.1 | 11.4 | FAIL | FAIL | 6.2 | 6.2 | 14.9 | FAIL | FAIL | 663.8 | 459.1 | 504.8 | 147.1 | 20.9 | 20.4 | 25.6 | 100.0 | 102.2 | 13.2 | 19.2 | 19.6 | 30.8 | 5.8 |
+| config | 14.5 | FAIL | 40.7 | 98.2 | FAIL | FAIL | 19.0 | 35.8 | 194.5 | 140.1 | FAIL | 2127.9 | 768.1 | FAIL | 201.8 | 94.7 | 128.4 | 105.6 | 282.6 | 413.5 | 38.7 | FAIL | FAIL | FAIL | FAIL |
+| flow | 14.1 | 53.7 | 64.5 | 105.1 | 19.1 | 43.1 | 31.9 | 35.1 | 214.2 | 185.1 | FAIL | 2110.0 | 820.6 | FAIL | 201.7 | 68.7 | 83.4 | 73.0 | 255.1 | 416.4 | 41.7 | FAIL | FAIL | FAIL | FAIL |
+| text | FAIL | FAIL | FAIL | FAIL | 11.7 | 8.8 | 7.9 | 9.4 | FAIL | FAIL | FAIL | 799.6 | 346.0 | FAIL | 100.8 | 38.2 | 46.9 | 73.1 | 180.0 | FAIL | 17.0 | 65.7 | 37.2 | 13.9 | 13.6 |
+| anchors | 10.6 | FAIL | 65.7 | 63.5 | 46.8 | FAIL | 46.7 | 49.5 | 432.3 | 421.1 | FAIL | 1689.5 | 655.2 | FAIL | 163.6 | 35.8 | 41.8 | 47.8 | 190.2 | 246.7 | 28.4 | FAIL | FAIL | FAIL | FAIL |
+| multidoc | 11.9 | FAIL | 35.8 | FAIL | FAIL | FAIL | 12.8 | 13.6 | 113.0 | 97.5 | FAIL | 900.0 | 327.8 | FAIL | 168.2 | 35.0 | 38.1 | 49.8 | 190.0 | 287.3 | 27.4 | FAIL | FAIL | FAIL | FAIL |
 
 ## 6a. Round trip: parse + emit
 
 ### Round trip: MB/s
 
-| input | libyaml | libfyaml | rapidyaml | yaml-cpp | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C | C | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| k8s | 78.2 | 60.2 | 157.3 | 7.50 | 44.0 | 46.7 | 35.6 | 13.7 | 13.2 | 6.20 | 9.10 | 14.6 | 22.8 | 19.6 | 2.80 | 0.40~ | 1.90 | 15.4 | 3.20 | 21.1 | 0.40~ | 1.60 | FAIL | FAIL |
-| openapi | 50.5 | 34.3 | 115.1 | 3.90 | 37.4 | 37.0 | 22.1 | 5.30 | 5.20 | 3.10 | 3.40 | 4.80 | FAIL | 7.45~ | 2.00 | 0.40~ | 1.10 | 10.5 | 2.20 | 9.70 | 0.30~ | 1.20 | FAIL | FAIL |
-| helm | 125.4 | 123.0 | 333.7 | 13.4 | FAIL | 116.6 | 59.2 | 18.9 | 19.6 | 12.8 | 21.1 | 32.3 | FAIL | 50.2 | 11.8 | 1.10 | 4.70 | 47.7 | 6.00 | 55.7 | 0.70 | 3.80 | FAIL | FAIL |
-| compose | 41.7 | 31.7 | 75.7 | 4.10 | FAIL | 28.9 | 17.6 | 7.00 | 7.30 | 4.20 | 5.00 | 7.50 | 13.0 | 13.9 | 2.50 | 0.30 | 1.10 | 10.8 | 2.00 | 16.7 | 0.20 | 0.80 | FAIL | FAIL |
-| ansible | 42.5 | 26.6 | 86.5 | 4.10 | FAIL | 30.0 | FAIL | FAIL | FAIL | FAIL | 4.80 | 7.60 | FAIL | 14.0 | 2.90 | 0.30 | 1.20 | 10.2 | 2.10 | FAIL | 0.20 | 0.80 | 2.20 | 1.60 |
-| workflows | 70.3 | 44.2 | 268.9 | 7.20 | FAIL | 58.1 | 31.9 | 12.1 | FAIL | FAIL | 10.1 | 15.6 | 24.7 | 24.5 | 5.70 | 0.60 | 2.20 | 20.5 | 3.80 | 32.7 | 0.40 | 1.50 | 3.40 | 3.10 |
-| config | 40.2 | FAIL | 100.1 | 4.10 | FAIL | 29.8 | 19.5 | 7.70 | 8.20 | FAIL | 4.80 | 6.60 | FAIL | 11.5 | 2.70 | 0.40~ | 1.30 | 10.2 | 2.40 | 14.6 | FAIL | FAIL | FAIL | FAIL |
-| flow | 39.5 | 20.2 | 76.9 | 4.00 | 24.8 | 26.6 | 17.6 | 5.50 | 6.20 | FAIL | 4.10 | 5.90 | FAIL | 9.40 | 1.90 | 0.30~ | 0.70 | 6.80 | 1.40 | 8.25 | FAIL | FAIL | FAIL | FAIL |
-| text | FAIL | FAIL | FAIL | FAIL | 100.9 | 86.5 | 34.7 | FAIL | FAIL | FAIL | 15.6 | 17.2 | FAIL | 27.5 | 12.6 | 0.80 | 6.50 | 20.2 | FAIL | 40.7 | 0.90 | 4.20 | 12.2 | 9.10 |
-| anchors | 36.6 | FAIL | 116.8 | 4.00 | FAIL | 11.6 | 6.50 | 2.30 | 2.40 | FAIL | 4.90 | 6.80 | FAIL | 13.1 | 2.90 | 0.30~ | 1.20 | 8.10 | 1.30 | 10.6 | FAIL | FAIL | FAIL | FAIL |
-| multidoc | 29.6 | FAIL | 71.1 | FAIL | FAIL | 26.3 | 15.2 | 6.00 | 6.00 | FAIL | 4.60 | 6.20 | FAIL | 8.20 | 2.40 | 0.40~ | 1.10 | 6.70 | 1.50 | 13.9 | FAIL | FAIL | FAIL | FAIL |
+| input | libyaml | libfyaml | rapidyaml | yaml-cpp | glaze | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C | C | C++ | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| k8s | 78.2 | 60.2 | 157.3 | 7.50 | 52.6 | 44.0 | 46.7 | 35.6 | 13.7 | 13.2 | 6.20 | 9.10 | 14.6 | 22.8 | 19.6 | 2.80 | 0.40~ | 1.90 | 15.4 | 3.20 | 21.1 | 0.40~ | 1.60 | FAIL | FAIL |
+| openapi | 50.5 | 34.3 | 115.1 | 3.90 | 40.4 | 37.4 | 37.0 | 22.1 | 5.30 | 5.20 | 3.10 | 3.40 | 4.80 | FAIL | 7.45~ | 2.00 | 0.40~ | 1.10 | 10.5 | 2.20 | 9.70 | 0.30~ | 1.20 | FAIL | FAIL |
+| helm | 125.4 | 123.0 | 333.7 | 13.4 | 169.7 | FAIL | 116.6 | 59.2 | 18.9 | 19.6 | 12.8 | 21.1 | 32.3 | FAIL | 50.2 | 11.8 | 1.10 | 4.70 | 47.7 | 6.00 | 55.7 | 0.70 | 3.80 | FAIL | FAIL |
+| compose | 41.7 | 31.7 | 75.7 | 4.10 | 42.7 | FAIL | 28.9 | 17.6 | 7.00 | 7.30 | 4.20 | 5.00 | 7.50 | 13.0 | 13.9 | 2.50 | 0.30 | 1.10 | 10.8 | 2.00 | 16.7 | 0.20 | 0.80 | FAIL | FAIL |
+| ansible | 42.5 | 26.6 | 86.5 | 4.10 | FAIL | FAIL | 30.0 | FAIL | FAIL | FAIL | FAIL | 4.80 | 7.60 | FAIL | 14.0 | 2.90 | 0.30 | 1.20 | 10.2 | 2.10 | FAIL | 0.20 | 0.80 | 2.20 | 1.60 |
+| workflows | 70.3 | 44.2 | 268.9 | 7.20 | FAIL | FAIL | 58.1 | 31.9 | 12.1 | FAIL | FAIL | 10.1 | 15.6 | 24.7 | 24.5 | 5.70 | 0.60 | 2.20 | 20.5 | 3.80 | 32.7 | 0.40 | 1.50 | 3.40 | 3.10 |
+| config | 40.2 | FAIL | 100.1 | 4.10 | FAIL | FAIL | 29.8 | 19.5 | 7.70 | 8.20 | FAIL | 4.80 | 6.60 | FAIL | 11.5 | 2.70 | 0.40~ | 1.30 | 10.2 | 2.40 | 14.6 | FAIL | FAIL | FAIL | FAIL |
+| flow | 39.5 | 20.2 | 76.9 | 4.00 | 57.1 | 24.8 | 26.6 | 17.6 | 5.50 | 6.20 | FAIL | 4.10 | 5.90 | FAIL | 9.40 | 1.90 | 0.30~ | 0.70 | 6.80 | 1.40 | 8.25 | FAIL | FAIL | FAIL | FAIL |
+| text | FAIL | FAIL | FAIL | FAIL | 130.4 | 100.9 | 86.5 | 34.7 | FAIL | FAIL | FAIL | 15.6 | 17.2 | FAIL | 27.5 | 12.6 | 0.80 | 6.50 | 20.2 | FAIL | 40.7 | 0.90 | 4.20 | 12.2 | 9.10 |
+| anchors | 36.6 | FAIL | 116.8 | 4.00 | 8.20 | FAIL | 11.6 | 6.50 | 2.30 | 2.40 | FAIL | 4.90 | 6.80 | FAIL | 13.1 | 2.90 | 0.30~ | 1.20 | 8.10 | 1.30 | 10.6 | FAIL | FAIL | FAIL | FAIL |
+| multidoc | 29.6 | FAIL | 71.1 | FAIL | FAIL | FAIL | 26.3 | 15.2 | 6.00 | 6.00 | FAIL | 4.60 | 6.20 | FAIL | 8.20 | 2.40 | 0.40~ | 1.10 | 6.70 | 1.50 | 13.9 | FAIL | FAIL | FAIL | FAIL |
 
 ### Round trip: peak RSS (MiB)
 
-| input | libyaml | libfyaml | rapidyaml | yaml-cpp | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| *language* | C | C | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
-| k8s | 5.9 | 14.9 | 36.5 | 44.4 | 23.4 | 16.8 | 24.1 | 162.0 | 146.3 | 108.0 | 1711.2 | 858.3 | 637.5 | 217.9 | 59.5 | 68.3 | 67.8 | 273.4 | 335.2 | 35.7 | 121.6 | 116.5 | FAIL | FAIL |
-| openapi | 5.1 | 8.0 | 35.5 | 46.2 | 22.9 | 15.9 | 32.7 | 178.0 | 144.8 | 104.7 | 2114.8 | 812.9 | FAIL | 214.4 | 70.4 | 95.2 | 81.4 | 264.4 | 375.3 | 33.8 | 129.1 | 115.1 | FAIL | FAIL |
-| helm | 2.5 | 3.0 | 5.5 | 7.2 | FAIL | 4.1 | 4.8 | 17.0 | 16.9 | 18.3 | 622.1 | 313.4 | FAIL | 70.5 | 20.2 | 20.9 | 23.6 | 109.1 | 179.3 | 11.5 | 23.2 | 21.0 | FAIL | FAIL |
-| compose | 2.3 | 2.8 | 5.2 | 5.7 | FAIL | 3.7 | 4.0 | 14.1 | 12.5 | 12.3 | 627.6 | 379.1 | 419.5 | 59.9 | 17.7 | 17.3 | 19.9 | 94.5 | 100.6 | 10.6 | 18.0 | 17.9 | FAIL | FAIL |
-| ansible | 2.4 | 3.0 | 6.1 | 7.8 | FAIL | 4.6 | FAIL | FAIL | FAIL | FAIL | 625.2 | 307.6 | FAIL | 80.9 | 18.5 | 18.2 | 20.6 | 130.6 | 138.3 | FAIL | 24.2 | 23.5 | 8.8 | 4.0 |
-| workflows | 3.3 | 4.1 | 5.4 | 5.5 | FAIL | 6.2 | 6.0 | 13.0 | FAIL | FAIL | 666.5 | 432.4 | 473.3 | 107.0 | 20.7 | 20.3 | 24.9 | 103.2 | 105.1 | 13.5 | 19.4 | 19.5 | 34.6 | 6.5 |
-| config | 6.1 | FAIL | 36.8 | 64.1 | FAIL | 19.2 | 36.3 | 213.6 | 166.1 | FAIL | 2121.9 | 848.4 | FAIL | 220.6 | 95.3 | 128.7 | 111.0 | 316.9 | 445.6 | 38.4 | FAIL | FAIL | FAIL | FAIL |
-| flow | 4.7 | 9.8 | 62.0 | 61.2 | 43.1 | 32.3 | 33.4 | 215.1 | 210.8 | FAIL | 2133.4 | 843.0 | FAIL | 208.4 | 71.3 | 85.2 | 80.9 | 299.3 | 438.5 | 41.6 | FAIL | FAIL | FAIL | FAIL |
-| text | FAIL | FAIL | FAIL | FAIL | 8.8 | 8.2 | 9.5 | FAIL | FAIL | FAIL | 815.3 | 365.2 | FAIL | 134.2 | 39.1 | 46.4 | 60.3 | 217.2 | FAIL | 16.6 | 64.5 | 37.0 | 14.6 | 11.6 |
-| anchors | 4.2 | FAIL | 71.1 | 37.8 | FAIL | 47.3 | 49.5 | 470.0 | 484.3 | FAIL | 1719.1 | 659.7 | FAIL | 162.5 | 37.4 | 42.0 | 42.3 | 268.2 | 320.8 | 28.9 | FAIL | FAIL | FAIL | FAIL |
-| multidoc | 4.0 | FAIL | 34.0 | FAIL | FAIL | 12.9 | 13.5 | 126.3 | 119.8 | FAIL | 1697.0 | 637.7 | FAIL | 152.7 | 37.5 | 38.9 | 48.5 | 281.0 | 283.7 | 27.2 | FAIL | FAIL | FAIL | FAIL |
+| input | libyaml | libfyaml | rapidyaml | yaml-cpp | glaze | saphyr | yaml-rust2 | serde_yaml | yaml.v4 | yaml.v3 | goccy | SnakeYAML Engine | SnakeYAML | Jackson | YamlDotNet | PyYAML (C) | PyYAML | ruamel.yaml safe | js-yaml | yaml | YAML::XS | YAML::PP | YAML::PP::LibYAML | lyaml (LuaJIT) | lyaml (Lua 5.5) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| *language* | C | C | C++ | C++ | C++ | Rust | Rust | Rust | Go | Go | Go | Java | Java | Java | C# | Python | Python | Python | JavaScript | JavaScript | Perl | Perl | Perl | Lua | Lua |
+| k8s | 5.9 | 14.9 | 36.5 | 44.4 | 17.0 | 23.4 | 16.8 | 24.1 | 162.0 | 146.3 | 108.0 | 1711.2 | 858.3 | 637.5 | 217.9 | 59.5 | 68.3 | 67.8 | 273.4 | 335.2 | 35.7 | 121.6 | 116.5 | FAIL | FAIL |
+| openapi | 5.1 | 8.0 | 35.5 | 46.2 | 17.7 | 22.9 | 15.9 | 32.7 | 178.0 | 144.8 | 104.7 | 2114.8 | 812.9 | FAIL | 214.4 | 70.4 | 95.2 | 81.4 | 264.4 | 375.3 | 33.8 | 129.1 | 115.1 | FAIL | FAIL |
+| helm | 2.5 | 3.0 | 5.5 | 7.2 | 5.3 | FAIL | 4.1 | 4.8 | 17.0 | 16.9 | 18.3 | 622.1 | 313.4 | FAIL | 70.5 | 20.2 | 20.9 | 23.6 | 109.1 | 179.3 | 11.5 | 23.2 | 21.0 | FAIL | FAIL |
+| compose | 2.3 | 2.8 | 5.2 | 5.7 | 4.9 | FAIL | 3.7 | 4.0 | 14.1 | 12.5 | 12.3 | 627.6 | 379.1 | 419.5 | 59.9 | 17.7 | 17.3 | 19.9 | 94.5 | 100.6 | 10.6 | 18.0 | 17.9 | FAIL | FAIL |
+| ansible | 2.4 | 3.0 | 6.1 | 7.8 | FAIL | FAIL | 4.6 | FAIL | FAIL | FAIL | FAIL | 625.2 | 307.6 | FAIL | 80.9 | 18.5 | 18.2 | 20.6 | 130.6 | 138.3 | FAIL | 24.2 | 23.5 | 8.8 | 4.0 |
+| workflows | 3.3 | 4.1 | 5.4 | 5.5 | FAIL | FAIL | 6.2 | 6.0 | 13.0 | FAIL | FAIL | 666.5 | 432.4 | 473.3 | 107.0 | 20.7 | 20.3 | 24.9 | 103.2 | 105.1 | 13.5 | 19.4 | 19.5 | 34.6 | 6.5 |
+| config | 6.1 | FAIL | 36.8 | 64.1 | FAIL | FAIL | 19.2 | 36.3 | 213.6 | 166.1 | FAIL | 2121.9 | 848.4 | FAIL | 220.6 | 95.3 | 128.7 | 111.0 | 316.9 | 445.6 | 38.4 | FAIL | FAIL | FAIL | FAIL |
+| flow | 4.7 | 9.8 | 62.0 | 61.2 | 15.3 | 43.1 | 32.3 | 33.4 | 215.1 | 210.8 | FAIL | 2133.4 | 843.0 | FAIL | 208.4 | 71.3 | 85.2 | 80.9 | 299.3 | 438.5 | 41.6 | FAIL | FAIL | FAIL | FAIL |
+| text | FAIL | FAIL | FAIL | FAIL | 10.3 | 8.8 | 8.2 | 9.5 | FAIL | FAIL | FAIL | 815.3 | 365.2 | FAIL | 134.2 | 39.1 | 46.4 | 60.3 | 217.2 | FAIL | 16.6 | 64.5 | 37.0 | 14.6 | 11.6 |
+| anchors | 4.2 | FAIL | 71.1 | 37.8 | 34.1 | FAIL | 47.3 | 49.5 | 470.0 | 484.3 | FAIL | 1719.1 | 659.7 | FAIL | 162.5 | 37.4 | 42.0 | 42.3 | 268.2 | 320.8 | 28.9 | FAIL | FAIL | FAIL | FAIL |
+| multidoc | 4.0 | FAIL | 34.0 | FAIL | FAIL | FAIL | 12.9 | 13.5 | 126.3 | 119.8 | FAIL | 1697.0 | 637.7 | FAIL | 152.7 | 37.5 | 38.9 | 48.5 | 281.0 | 283.7 | 27.2 | FAIL | FAIL | FAIL | FAIL |
 
 ## 6b. Preserving round trip: comments and styles kept
 
@@ -328,6 +337,7 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 | libfyaml | C | 308 / 308 | 94 / 94 | 308 / 308 | 0 |
 | rapidyaml | C++ | 290 / 308 | 90 / 94 | no event API | 0 |
 | yaml-cpp | C++ | 292 / 308 | 60 / 94 | no event API | 0 |
+| glaze | C++ | 308 / 308 | 94 / 94 | no event API | 0 |
 | saphyr | Rust | 308 / 308 | 94 / 94 | 307 / 308 | 0 |
 | yaml-rust2 | Rust | 308 / 308 | 94 / 94 | 303 / 308 | 0 |
 | serde_yaml | Rust | 255 / 308 | 78 / 94 | no event API | 0 |
@@ -349,7 +359,7 @@ the start; N=5, REPEATS=3, MAX_RUNS=9, LIMIT=60 s).
 | lyaml | Lua | 257 / 308 | 78 / 94 | 252 / 257 | 0 |
 | zig-yaml | Zig | 78 / 308 | 65 / 94 | no event API | 0 |
 
-Load average 18.38 at the end; 12 measured cells never settled (`~`); run time 40 min.
+Load average 34.60 at the end; 0 measured cells never settled (`~`); run time 2 min.
 
 ## Notes
 
@@ -395,6 +405,14 @@ exactly what its columns time):
     - typed reads the Tree into structs.
     - preserve keeps scalar and flow styles but drops comments.
   - yaml-cpp 0.9.0: EventHandler, Node (LoadAll), Emitter, and typed through as<T>/convert<>.
+  - Glaze v9.0.0 (header-only, C++23), its YAML reader and writer (`glaze/yaml.hpp`).
+    - native = `glz::generic` (doubles, strings, bools, ordered maps); typed = the Deployment structs
+      through `glz::meta` reflection; emit = `write_yaml` of every document after a `---`.
+    - Its reader takes one document: it stops at the next `---` and reports how far it read
+      (`error_ctx::count`), so the harness reads a stream document by document from that offset,
+      stepping over a `...` line. Its docs list no multi-document streams and no merge keys.
+    - No event API and no style-keeping tree: events, tree and preserve are n/a; the suite is
+      accept/reject through the generic reader.
 - **Rust 1.98.1:**
   - saphyr 0.1.0 and saphyr-parser 0.1.0. Yaml resolves scalars, so the tree prints a value line.
   - yaml-rust2 0.13.0.
@@ -462,6 +480,13 @@ traced to the library, not the harness):
 - **yaml-cpp:**
   - Drops one trailing line break of `>+` folded scalars (text).
   - LoadAll stops at the first `--- null` document (multidoc: 1,842 of 2,025 documents).
+- **Glaze v9.0.0:**
+  - Rejects a plain scalar that starts with `~` followed by more text (`path: ~/.cabal`, a string):
+    workflows. Its writer emits such strings plain, so emit and roundtrip of ansible
+    (`dest: ~/kube-flannel-vagrant.yml`) write text its own reader rejects.
+  - Rejects a comment line between a bare `-` and the item's block mapping (`-\n  # c\n  k: v\n`;
+    `- # c` on the dash line is fine): config, multidoc and small.
+  - deep exceeds its maximum recursion depth.
 - **saphyr 0.1.0** reads an empty value (`key:`) as the string "" instead of null, which hits every
   input with an empty value.
 - **serde_yaml** reads `True` as a string (ansible).

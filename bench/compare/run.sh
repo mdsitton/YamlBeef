@@ -150,6 +150,7 @@ TREE=(
 	"zig-yaml|Zig|$ZG tree"
 )
 NATIVE=(
+	"glaze generic|C++|$B/glaze native"
 	"serde_yaml Value|Rust|$RS serde_yaml-native"
 	"yaml.v4 any|Go|$GO yamlv4-native"
 	"yaml.v3 any|Go|$GO yamlv3-native"
@@ -172,6 +173,7 @@ NATIVE=(
 TYPED=(
 	"rapidyaml|C++|$B/ryml typed"
 	"yaml-cpp convert|C++|$B/yaml-cpp typed"
+	"glaze|C++|$B/glaze typed"
 	"serde_yaml|Rust|$RS serde_yaml-typed"
 	"serde-saphyr|Rust|$RS serde-saphyr-typed"
 	"yaml.v4|Go|$GO yamlv4-typed"
@@ -187,6 +189,7 @@ EMITTERS=(
 	"libfyaml|C|$B/libfyaml %"
 	"rapidyaml|C++|$B/ryml %"
 	"yaml-cpp|C++|$B/yaml-cpp %"
+	"glaze|C++|$B/glaze %"
 	"saphyr|Rust|$RS saphyr-%"
 	"yaml-rust2|Rust|$RS yaml-rust2-%"
 	"serde_yaml|Rust|$RS serde_yaml-%"
@@ -222,6 +225,7 @@ SUITE=(
 	"libfyaml|C|$B/libfyaml suite"
 	"rapidyaml|C++|$B/ryml suite"
 	"yaml-cpp|C++|$B/yaml-cpp suite"
+	"glaze|C++|$B/glaze suite"
 	"saphyr|Rust|$RS saphyr-suite"
 	"yaml-rust2|Rust|$RS yaml-rust2-suite"
 	"serde_yaml|Rust|$RS serde_yaml-suite"

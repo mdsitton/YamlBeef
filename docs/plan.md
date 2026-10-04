@@ -65,7 +65,7 @@ analysis) belongs in YamlBeef.
 
 ### 2.3 The benchmark
 
-`bench/compare/` measures 24 libraries in 11 languages (pins in `fetch.sh` and the harness manifests)
+`bench/compare/` measures 25 libraries in 11 languages (pins in `fetch.sh` and the harness manifests)
 on 14 inputs (13 MB: six real-world files pinned by hash or commit — Argo CD's install.yaml, Twilio's
 OpenAPI, kube-prometheus-stack values, compose, Ansible and GitHub Actions batches — and eight
 generated ones: block config, flow, block scalars, anchors, multi-document, depth 64, a batch of small
@@ -77,23 +77,29 @@ The first full run (2026-10-03, load average 7–16) left 47 cells `~`, all slow
 (ruamel.yaml, YAML::PP, pure PyYAML at 0.2–0.85 MB/s) plus SnakeYAML parse on k8s and YamlDotNet round
 trip on openapi; reruns did not settle them either. Their order of magnitude is all that matters here.
 
+Glaze (C++, v9.0.0) was added afterwards with `ONLY='glaze.*'` in three runs at load averages 6, 17
+and 30 (another session's build): its settled figures moved by up to 2× with the load, so below it is
+given as the range (the low-load run, comparable with the full run, is the higher figure).
+`results.md` keeps the last run's cells.
+
 The leaders, MB/s on k8s (typed: on deployments; emit: of output):
 
 | Track | Fastest | Then |
 |---|---|---|
 | Events | libyaml 108 | yaml-rust2 92, libfyaml 86, saphyr-parser 73, SnakeYAML 65, js-yaml 62 |
 | Tree | rapidyaml 188 | libyaml document 98, yaml-rust2 79, libfyaml 76, saphyr 73 |
-| Native values | YAML::XS 73 | js-yaml 54, Jackson 53, serde_yaml 53, SnakeYAML 32 |
-| Typed | rapidyaml 120 | serde_yaml 32, Jackson 25, SnakeYAML 16, serde-saphyr 15 |
-| Emit | rapidyaml 1761 | libyaml 227, libfyaml 145, saphyr 130 |
-| Round trip | rapidyaml 157 | libyaml 78, libfyaml 60 |
+| Native values | glaze generic 107–144 | YAML::XS 73, js-yaml 54, Jackson 53, serde_yaml 53, SnakeYAML 32 |
+| Typed | glaze 77–164, rapidyaml 120 | serde_yaml 32, Jackson 25, SnakeYAML 16, serde-saphyr 15 |
+| Emit | rapidyaml 1761 | glaze 275–662, libyaml 227, libfyaml 145, saphyr 130 |
+| Round trip | rapidyaml 157 | glaze 53–102, libyaml 78, libfyaml 60 |
 | Preserving round trip | rapidyaml 153 (styles, no comments) | libfyaml 42 (experimental comments), goccy 13; none byte-identical on any input |
 
 Memory: libyaml's event pass peaks at 3.9 MiB on k8s, the C and Rust parsers stay under ~20 MiB, JVM
 cells are 585–860 MiB.
 
-Correctness (yaml-test-suite, valid accepted / 308, invalid rejected / 94): libfyaml, js-yaml, saphyr
-and yaml-rust2 accept and reject everything (libfyaml and js-yaml also match all 308 event streams);
+Correctness (yaml-test-suite, valid accepted / 308, invalid rejected / 94): libfyaml, js-yaml, saphyr,
+yaml-rust2 and glaze accept and reject everything (libfyaml and js-yaml also match all 308 event
+streams; glaze has no event API, so only acceptance is checked);
 eemeli/yaml 307/92; then YamlDotNet 303/86, YAML::PP 300/90, yaml-cpp 292/60, rapidyaml 290/90,
 libyaml (and PyYAML C, lyaml) 257/78, go-yaml v4 256/80, serde_yaml 255/78, Jackson 244/85,
 zig-yaml 78/65. No crashes.
@@ -102,12 +108,16 @@ On the benchmark inputs themselves, nearly everything fails somewhere: libfyaml 
 sequence item before a multi-level dedent (`a:\n  b:\n  -\nd: 1`, 5 inputs) and stops at depth 64;
 yaml-cpp drops a `>+` line break and stops `LoadAll` at a `--- null` document; saphyr reads `a:` as
 `""`; Jackson inherits a surrogate-pair bug at a buffer boundary and fails 9 of 14 inputs; the go-yaml
-family mixes 1.2 booleans with 1.1 octals; and six emitters (libyaml, PyYAML C, rapidyaml, go-yaml v3/v4,
+family mixes 1.2 booleans with 1.1 octals; glaze, for all its suite score, rejects a plain scalar
+starting `~/` (`path: ~/.cabal`, which its own writer emits) and a comment line between a bare `-` and
+its mapping, failing 5 of 14 inputs, and reads one document at a time (the harness resumes it); and six emitters (libyaml, PyYAML C, rapidyaml, go-yaml v3/v4,
 eemeli) write block or folded scalars that read back as different values.
 
-What it means for YamlBeef: **no library is both fast and correct**. rapidyaml leads every speed track
-it is in by 2× or more but fails 18 valid and 4 invalid suite cases and its emitter breaks folded
-scalars; the conformant parsers' event passes run at 60–90 MB/s. Phase 3's targets (§6) aim past libyaml's event
+What it means for YamlBeef: **no library is both fast and correct**. rapidyaml leads the tree, emit
+and round-trip tracks by 2× or more but fails 18 valid and 4 invalid suite cases and its emitter breaks
+folded scalars; glaze is as fast or faster into native values and structs and passes the suite, yet
+fails a third of the real-world-shaped inputs (the suite does not cover everything); the conformant
+event parsers run at 60–90 MB/s. Phase 3's targets (§6) aim past libyaml's event
 pass and toward rapidyaml's tree while passing all 402 cases; the preserving round trip has no correct
 competitor at all, so byte-exact preservation (phase 5) is the distinguishing feature.
 

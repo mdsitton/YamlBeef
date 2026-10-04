@@ -64,7 +64,8 @@ REPO = {
     "YAML::XS": "ingydotnet/yaml-libyaml-pm", "YAML::PP": "perlpunk/YAML-PP-p5", "YAML::PP Parser": "perlpunk/YAML-PP-p5",
     "YAML::PP::LibYAML": "perlpunk/YAML-PP-LibYAML", "lyaml (LuaJIT)": "gvvaughan/lyaml", "lyaml (Lua 5.5)": "gvvaughan/lyaml",
     "zig-yaml": "kubkon/zig-yaml", "js-yaml parseEvents": "nodeca/js-yaml", "js-yaml AST": "nodeca/js-yaml",
-    "rapidyaml (styles, no comments)": "biojppm/rapidyaml",
+    "rapidyaml (styles, no comments)": "biojppm/rapidyaml", "glaze": "stephenberry/glaze",
+    "glaze generic": "stephenberry/glaze",
 }
 # Why an implementation fails some of the (valid) inputs, for its footnote; "Track:name" keys apply to
 # one track only. Filled in from the results (see notes.md).
@@ -75,6 +76,8 @@ FAIL_REASON = {
     "yaml-cpp EventHandler": "drops a trailing line break of >+ scalars",
     "yaml-cpp Node": "drops a trailing line break of >+ scalars; LoadAll stops at a --- null document",
     "yaml-cpp": "drops a trailing line break of >+ scalars; LoadAll stops at a --- null document",
+    "glaze generic": "rejects a plain scalar starting ~/ and a comment between - and its mapping; max depth",
+    "glaze": "rejects a plain scalar starting ~/ (and writes them) and a comment between - and its mapping; max depth",
     "saphyr Yaml": "reads an empty value as the string \"\" instead of null",
     "saphyr": "reads an empty value as the string \"\" instead of null",
     "serde_yaml Value": "reads True as a string (neither YAML 1.1 nor 1.2 Core)",

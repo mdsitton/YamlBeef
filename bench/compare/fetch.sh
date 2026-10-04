@@ -41,6 +41,7 @@ download() { # file url sha256
 fetch libyaml  https://github.com/yaml/libyaml.git       2c891fc7a770e8ba2fec34fc6b545c672beb37e6 # 0.2.5 (2020; still the newest release)
 fetch libfyaml https://github.com/pantoniou/libfyaml.git 1ed9bae3b1e5fc57e31a14a2ea12810fdf423473 # v0.9.6 (v1.0.0-beta2 is a prerelease)
 fetch yaml-cpp https://github.com/jbeder/yaml-cpp.git    56e3bb550c91fd7005566f19c079cb7a503223cf # yaml-cpp-0.9.0
+fetch glaze    https://github.com/stephenberry/glaze.git d78832c82289c61a9315bfbc35332cec9f4e93ca # v9.0.0 (header-only; YAML in glaze/yaml.hpp)
 fetch lyaml    https://github.com/gvvaughan/lyaml.git    cdc8a08e752940b65749272bef8a25e3949a042b # v6.2.9
 fetch zig-yaml https://github.com/kubkon/zig-yaml.git    e5cf8ac3de410749fef57a3f3864100104043042 # main 2026-09-05 (0.3.0-dev: the 0.2.0 release does not build with Zig 0.16)
 

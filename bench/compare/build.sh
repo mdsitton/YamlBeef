@@ -3,7 +3,7 @@
 # without -march=native (generic x86-64, like Beef's Release builds); the C and C++ libraries are
 # compiled from the pinned sources in deps/ straight into each harness (no install step left behind but
 # the binary). Pass harness names to build only those:
-#   maxrss libyaml libfyaml ryml yaml-cpp rust go java cs python js perl lua zig
+#   maxrss libyaml libfyaml ryml yaml-cpp glaze rust go java cs python js perl lua zig
 set -euo pipefail
 C="$(cd "$(dirname "$0")" && pwd)"
 D="$C/deps"
@@ -61,6 +61,12 @@ if want yaml-cpp; then
 	$CXX $CFLAGS "${YAMLCPP[@]}" -I"$C/c" -o "$B/yaml-cpp" "$C/cpp/yaml-cpp.cpp" "$L"/yaml-cpp/*.o
 	strip "$B/yaml-cpp"
 	rm -rf "$L/yaml-cpp"
+fi
+if want glaze; then
+	step "glaze (C++)"
+	# Header-only; C++23 (Glaze's minimum)
+	$CXX $CFLAGS -std=c++23 -I"$C/c" -I"$D/glaze/include" -o "$B/glaze" "$C/cpp/glaze.cpp"
+	strip "$B/glaze"
 fi
 # ---- Rust ----
 if want rust; then
