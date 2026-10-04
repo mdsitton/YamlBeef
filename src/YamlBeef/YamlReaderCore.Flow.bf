@@ -61,6 +61,7 @@ extension YamlReaderCore<TCursor>
 		mStack.PopBack();
 		EmitEnd(kind, mPos);
 		mPos++;
+		mQueue.Back.mEnd = (int32)mPos;
 		mLastJsonLike = true;
 		return .Ok;
 	}

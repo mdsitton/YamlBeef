@@ -165,7 +165,7 @@ extension YamlReaderCore<TCursor>
 						break;
 					}
 				}
-				else if (c == '"' || c == '\'')
+				else if ((c == '"' || c == '\'') && QuoteStartsNode(start, p))
 				{
 					let check = SkipQuotedOnLine(start, ref p, ref limit);
 					if (check != .Key)
@@ -214,6 +214,42 @@ extension YamlReaderCore<TCursor>
 		if (PastKeyLimit(start, p, ref limit))
 			return .TooLong;
 		return .Key;
+	}
+
+	/// Whether the quote at `p` (inside a flow collection on LookaheadKey's line from `start`) starts a
+	/// quoted scalar: it begins a node (after `[`, `{`, `,`, `?`, a `:` value indicator or a node's
+	/// properties), rather than being a character of a plain scalar (`[it's]`).
+	bool QuoteStartsNode(int start, int p)
+	{
+		int q = p;
+		while (true)
+		{
+			while (q > start && IsBlank(mData[q - 1]))
+				q--;
+			if (q <= start)
+				return true;
+			char8 before = mData[q - 1];
+			switch (before)
+			{
+			case '[', '{', ',', '?':
+				return true;
+			case ':':
+				// A value indicator: followed by a blank, or after a JSON-like node (`"a":"b"`)
+				if (q < p && IsBlank(mData[q]))
+					return true;
+				return q - 2 >= start && (mData[q - 2] == '"' || mData[q - 2] == '\'' || mData[q - 2] == ']' || mData[q - 2] == '}');
+			default:
+			}
+			if (q == p)
+				return false;
+			// A blank before the quote: properties (`&a 'x'`, `!t "x"`) leave it at a node's start
+			int token = q - 1;
+			while (token > start && !IsBlank(mData[token - 1]) && !IsFlowIndicator(mData[token - 1]))
+				token--;
+			if (mData[token] != '&' && mData[token] != '!')
+				return false;
+			q = token;
+		}
 	}
 
 	/// Moves `p` past the quoted scalar starting there if it ends on this line. @return Key when it does,

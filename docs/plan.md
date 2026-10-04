@@ -238,6 +238,11 @@ on both binaries and the Windows tests, committed.
    (status.md R1) stays open.
 5. **Emitter, PreserveStyle, mutation.** Normalized emitter checked by re-parse on all suite cases and the
    corpora; byte-exact preserving round trips of every valid case and corpus file; edits keep neighbors.
+   **Done 2026-10-04**: `YamlWriter` and the documents' normalized `Write` (suite: emit, canonical and
+   parse-out modes, 308/308 and 306/308 with the two listed suite-data quirks; the corpora read back to
+   the same events and JSON); PreserveStyle (suite and corpora byte for byte) with edits spliced in,
+   checked by random edits (`test-yaml-edits.sh`); the mutation API and comments (eemeli's model).
+   The emitter defaults chosen for §9 Q4 and comments for Q8 are in status.md.
 6. **`[YamlObject]`** on FormatCore.Mapping; typed benchmark track.
 7. **Extras.** Merge keys if not earlier, lenient mode, 1.1 type extras.
 

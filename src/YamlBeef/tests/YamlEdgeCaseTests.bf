@@ -364,6 +364,16 @@ static class YamlEdgeCaseTests
 	}
 
 	[Test]
+	public static void E167_QuotesInFlowKeys()
+	{
+		// A quote inside a plain scalar is a character; one that starts a node starts a quoted scalar
+		// (the implicit key's lookahead over the flow collection must tell them apart)
+		YamlTestUtil.Check("{ it's: a }: b\n", Doc + "+MAP\n+MAP {}\n=VAL :it's\n=VAL :a\n-MAP\n=VAL :b\n-MAP\n" + End);
+		YamlTestUtil.Check("[a 'b c', &x 'q', 'x]']: d\n", Doc + "+MAP\n+SEQ []\n=VAL :a 'b c'\n=VAL &x 'q\n=VAL 'x]\n-SEQ\n=VAL :d\n-MAP\n" + End);
+		YamlTestUtil.Check("{\"a\":\"b\"}: c\n", Doc + "+MAP\n+MAP {}\n=VAL \"a\n=VAL \"b\n-MAP\n=VAL :c\n-MAP\n" + End);
+	}
+
+	[Test]
 	public static void StreamsAgreeOnLongInputs()
 	{
 		// Values longer than the 16-byte stream buffer, across refills: a multi-line plain scalar, a

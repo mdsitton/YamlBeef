@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="976" viewBox="0 0 920 976" role="img" aria-label="YAML Preserving round trip: comments and styles kept: throughput of existing implementations">
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="1027" viewBox="0 0 920 1027" role="img" aria-label="YAML Preserving round trip: comments and styles kept: throughput of existing implementations">
 
   <style>
     svg { font-family: system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif; }
@@ -50,104 +50,112 @@
       .row-ours { fill: #f97316; fill-opacity: 0.10; }
     }
   </style>
-<rect class="bg" x="0" y="0" width="920" height="976" rx="10"/>
-<text x="40.0" y="44.0" class="title" text-anchor="start">Preserving round trip: comments and styles kept: speed relative to rapidyaml (styles, no comments)</text>
-<text x="40.0" y="66.0" class="subtitle" text-anchor="start">one operation: parse keeping comments and styles, then emit · geometric mean over the inputs both handled of MB/s ÷ rapidyaml (styles, no comments)'s</text>
-<text x="40.0" y="107.0" class="lang" text-anchor="start">C++</text>
-<text x="112" y="107.0"><tspan class="label ours">rapidyaml (styles, no comments)*</tspan><tspan class="repo" dx="8">biojppm/rapidyaml</tspan></text>
+<rect class="bg" x="0" y="0" width="920" height="1027" rx="10"/>
+<text x="40.0" y="44.0" class="title" text-anchor="start">Preserving round trip: comments and styles kept: speed relative to YamlBeef PreserveStyle</text>
+<text x="40.0" y="66.0" class="subtitle" text-anchor="start">one operation: parse keeping comments and styles, then emit · geometric mean over the inputs both handled of MB/s ÷ YamlBeef PreserveStyle's</text>
+<text x="40.0" y="107.0" class="lang" text-anchor="start">Beef</text>
+<text x="112" y="107.0"><tspan class="label ours">YamlBeef PreserveStyle</tspan><tspan class="repo" dx="8"></tspan></text>
 <rect x="520" y="94.5" width="200.0" height="15" rx="3" class="bar-ours"/>
 <text x="728.0" y="107.0" class="small"><tspan class="value ours">1.00×</tspan><tspan class="note-plain" dx="8">baseline</tspan></text>
-<text x="40.0" y="131.0" class="lang" text-anchor="start">C</text>
-<text x="112" y="131.0"><tspan class="label">libfyaml*</tspan><tspan class="repo" dx="8">pantoniou/libfyaml</tspan></text>
-<rect x="520" y="118.5" width="50.6" height="15" rx="3" class="bar"/>
-<text x="578.6" y="131.0" class="small"><tspan class="value">0.25×</tspan><tspan class="note-plain" dx="8">4.0× slower</tspan></text>
-<text x="40.0" y="155.0" class="lang" text-anchor="start">Go</text>
-<text x="112" y="155.0"><tspan class="label">goccy*</tspan><tspan class="repo" dx="8">goccy/go-yaml</tspan></text>
-<rect x="520" y="142.5" width="14.5" height="15" rx="3" class="bar"/>
-<text x="542.5" y="155.0" class="small"><tspan class="value">0.072×</tspan><tspan class="note-plain" dx="8">14× slower</tspan></text>
-<text x="40.0" y="179.0" class="lang" text-anchor="start">JavaScript</text>
-<text x="112" y="179.0"><tspan class="label">yaml Document*</tspan><tspan class="repo" dx="8">eemeli/yaml</tspan></text>
-<rect x="520" y="166.5" width="4.6" height="15" rx="3" class="bar"/>
-<text x="532.6" y="179.0" class="small"><tspan class="value">0.023×</tspan><tspan class="note-plain" dx="8">43× slower</tspan></text>
-<text x="40.0" y="203.0" class="lang" text-anchor="start">Python</text>
-<text x="112" y="203.0"><tspan class="label">ruamel.yaml round-trip*</tspan><tspan class="repo" dx="8">ruamel.yaml</tspan></text>
-<rect x="520" y="190.5" width="2.0" height="15" rx="3" class="bar"/>
-<text x="530.0" y="203.0" class="small"><tspan class="value">0.002×</tspan><tspan class="note-plain" dx="8">530× slower</tspan></text>
-<text x="40.0" y="260.0" class="title" text-anchor="start">The fastest per input</text>
-<text x="40.0" y="282.0" class="subtitle" text-anchor="start">MB/s · the three fastest implementations of this track on each input · bars scaled per input</text>
-<line x1="40" y1="304.0" x2="880" y2="304.0" class="rule"/>
-<text x="190.0" y="337.5" class="label" text-anchor="end">Kubernetes manifests</text>
-<rect x="210" y="310.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="320.0" class="small"><tspan class="value">153</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="325.0" width="90.4" height="12" rx="2" class="bar"/>
-<text x="307.4" y="335.0" class="small"><tspan class="value">42.0</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
-<rect x="210" y="340.0" width="27.3" height="12" rx="2" class="bar"/>
-<text x="244.3" y="350.0" class="small"><tspan class="value">12.7</tspan><tspan class="libname" dx="6">goccy</tspan><tspan class="note-plain" dx="6">Go</tspan></text>
-<line x1="40" y1="361.0" x2="880" y2="361.0" class="rule"/>
-<text x="190.0" y="394.5" class="label" text-anchor="end">OpenAPI spec</text>
-<rect x="210" y="367.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="377.0" class="small"><tspan class="value">126</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="382.0" width="65.5" height="12" rx="2" class="bar"/>
-<text x="282.5" y="392.0" class="small"><tspan class="value">25.0</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
-<rect x="210" y="397.0" width="9.2" height="12" rx="2" class="bar"/>
-<text x="226.2" y="407.0" class="small"><tspan class="value">3.5</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
-<line x1="40" y1="418.0" x2="880" y2="418.0" class="rule"/>
-<text x="190.0" y="451.5" class="label" text-anchor="end">Helm values</text>
-<rect x="210" y="424.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="434.0" class="small"><tspan class="value">330</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="439.0" width="13.4" height="12" rx="2" class="bar"/>
-<text x="230.4" y="449.0" class="small"><tspan class="value">13.4</tspan><tspan class="libname" dx="6">goccy</tspan><tspan class="note-plain" dx="6">Go</tspan></text>
-<rect x="210" y="454.0" width="6.0" height="12" rx="2" class="bar"/>
-<text x="223.0" y="464.0" class="small"><tspan class="value">6.0</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
-<line x1="40" y1="475.0" x2="880" y2="475.0" class="rule"/>
-<text x="190.0" y="508.5" class="label" text-anchor="end">compose files</text>
-<rect x="210" y="481.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="491.0" class="small"><tspan class="value">74.6</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="496.0" width="98.2" height="12" rx="2" class="bar"/>
-<text x="315.2" y="506.0" class="small"><tspan class="value">22.2</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
-<rect x="210" y="511.0" width="37.2" height="12" rx="2" class="bar"/>
-<text x="254.2" y="521.0" class="small"><tspan class="value">8.4</tspan><tspan class="libname" dx="6">goccy</tspan><tspan class="note-plain" dx="6">Go</tspan></text>
-<line x1="40" y1="532.0" x2="880" y2="532.0" class="rule"/>
-<text x="190.0" y="565.5" class="label" text-anchor="end">Ansible playbooks</text>
-<rect x="210" y="538.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="548.0" class="small"><tspan class="value">86.9</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="553.0" width="9.1" height="12" rx="2" class="bar"/>
-<text x="226.1" y="563.0" class="small"><tspan class="value">2.4</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
-<rect x="210" y="568.0" width="2.0" height="12" rx="2" class="bar"/>
-<text x="219.0" y="578.0" class="small"><tspan class="value">0.2</tspan><tspan class="libname" dx="6">ruamel.yaml round-trip</tspan><tspan class="note-plain" dx="6">Python</tspan></text>
-<line x1="40" y1="589.0" x2="880" y2="589.0" class="rule"/>
-<text x="190.0" y="622.5" class="label" text-anchor="end">GitHub workflows</text>
-<rect x="210" y="595.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="605.0" class="small"><tspan class="value">269</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="610.0" width="5.2" height="12" rx="2" class="bar"/>
-<text x="222.2" y="620.0" class="small"><tspan class="value">4.2</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
-<rect x="210" y="625.0" width="2.0" height="12" rx="2" class="bar"/>
-<text x="219.0" y="635.0" class="small"><tspan class="value">0.3</tspan><tspan class="libname" dx="6">ruamel.yaml round-trip</tspan><tspan class="note-plain" dx="6">Python</tspan></text>
-<line x1="40" y1="646.0" x2="880" y2="646.0" class="rule"/>
-<text x="190.0" y="679.5" class="label" text-anchor="end">block config</text>
-<rect x="210" y="652.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="662.0" class="small"><tspan class="value">116</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="667.0" width="7.3" height="12" rx="2" class="bar"/>
-<text x="224.3" y="677.0" class="small"><tspan class="value">2.5</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
-<rect x="210" y="682.0" width="2.0" height="12" rx="2" class="bar"/>
-<text x="219.0" y="692.0" class="small"><tspan class="value">0.2</tspan><tspan class="libname" dx="6">ruamel.yaml round-trip</tspan><tspan class="note-plain" dx="6">Python</tspan></text>
-<line x1="40" y1="703.0" x2="880" y2="703.0" class="rule"/>
-<text x="190.0" y="736.5" class="label" text-anchor="end">anchors</text>
-<rect x="210" y="709.0" width="330.0" height="12" rx="2" class="bar"/>
-<text x="547.0" y="719.0" class="small"><tspan class="value">99.6</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
-<rect x="210" y="724.0" width="6.6" height="12" rx="2" class="bar"/>
-<text x="223.6" y="734.0" class="small"><tspan class="value">2.0</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
-<rect x="210" y="739.0" width="2.0" height="12" rx="2" class="bar"/>
-<text x="219.0" y="749.0" class="small"><tspan class="value">0.2</tspan><tspan class="libname" dx="6">ruamel.yaml round-trip</tspan><tspan class="note-plain" dx="6">Python</tspan></text>
-<line x1="40" y1="760.0" x2="880" y2="760.0" class="rule"/>
-<text x="40.0" y="788.0" class="footnote" text-anchor="start">* rapidyaml (styles, no comments) failed block scalars (emits folded continuation lines without indentation; its parser rejects its</text>
-<text x="50.0" y="804.0" class="footnote" text-anchor="start">deep output).</text>
-<text x="40.0" y="824.0" class="footnote" text-anchor="start">* libfyaml failed all but Kubernetes manifests, OpenAPI spec and compose files (parser bug above; experimental comment output does not</text>
-<text x="50.0" y="840.0" class="footnote" text-anchor="start">reparse on some inputs).</text>
-<text x="40.0" y="860.0" class="footnote" text-anchor="start">* goccy failed all but Kubernetes manifests, Helm values and compose files (parser bugs above; emits floats without a decimal point;</text>
-<text x="50.0" y="876.0" class="footnote" text-anchor="start">output its parser rejects).</text>
-<text x="40.0" y="896.0" class="footnote" text-anchor="start">* yaml Document failed block scalars (re-folds more-indented lines wrongly; writes undefined into a deep string).</text>
-<text x="40.0" y="916.0" class="footnote" text-anchor="start">* ruamel.yaml round-trip failed OpenAPI spec and block scalars (re-folding changes spacing, tabs and more-indented lines); did not</text>
-<text x="50.0" y="932.0" class="footnote" text-anchor="start">settle on anchors, block config and Kubernetes manifests (noisy figures).</text>
-<text x="40.0" y="960.0" class="footer" text-anchor="start">Linux x86-64, single thread, warm · 1 s warm-up, then samples until 60% are within ±10% of their median · median of 3 settled processes · bench/compare</text>
+<text x="40.0" y="131.0" class="lang" text-anchor="start">C++</text>
+<text x="112" y="131.0"><tspan class="label">rapidyaml (styles, no comments)*</tspan><tspan class="repo" dx="8">biojppm/rapidyaml</tspan></text>
+<rect x="520" y="118.5" width="169.9" height="15" rx="3" class="bar"/>
+<text x="697.9" y="131.0" class="small"><tspan class="value">0.85×</tspan><tspan class="note-plain" dx="8">1.2× slower</tspan></text>
+<text x="40.0" y="155.0" class="lang" text-anchor="start">C</text>
+<text x="112" y="155.0"><tspan class="label">libfyaml*</tspan><tspan class="repo" dx="8">pantoniou/libfyaml</tspan></text>
+<rect x="520" y="142.5" width="34.6" height="15" rx="3" class="bar"/>
+<text x="562.6" y="155.0" class="small"><tspan class="value">0.17×</tspan><tspan class="note-plain" dx="8">5.8× slower</tspan></text>
+<text x="40.0" y="179.0" class="lang" text-anchor="start">Go</text>
+<text x="112" y="179.0"><tspan class="label">goccy*</tspan><tspan class="repo" dx="8">goccy/go-yaml</tspan></text>
+<rect x="520" y="166.5" width="10.6" height="15" rx="3" class="bar"/>
+<text x="538.6" y="179.0" class="small"><tspan class="value">0.053×</tspan><tspan class="note-plain" dx="8">19× slower</tspan></text>
+<text x="40.0" y="203.0" class="lang" text-anchor="start">JavaScript</text>
+<text x="112" y="203.0"><tspan class="label">yaml Document*</tspan><tspan class="repo" dx="8">eemeli/yaml</tspan></text>
+<rect x="520" y="190.5" width="3.9" height="15" rx="3" class="bar"/>
+<text x="531.9" y="203.0" class="small"><tspan class="value">0.020×</tspan><tspan class="note-plain" dx="8">51× slower</tspan></text>
+<text x="40.0" y="227.0" class="lang" text-anchor="start">Python</text>
+<text x="112" y="227.0"><tspan class="label">ruamel.yaml round-trip*</tspan><tspan class="repo" dx="8">ruamel.yaml</tspan></text>
+<rect x="520" y="214.5" width="2.0" height="15" rx="3" class="bar"/>
+<text x="530.0" y="227.0" class="small"><tspan class="value">0.002×</tspan><tspan class="note-plain" dx="8">600× slower</tspan></text>
+<text x="40.0" y="284.0" class="title" text-anchor="start">The fastest per input</text>
+<text x="40.0" y="306.0" class="subtitle" text-anchor="start">MB/s · the three fastest implementations of this track on each input · bars scaled per input</text>
+<line x1="40" y1="328.0" x2="880" y2="328.0" class="rule"/>
+<text x="190.0" y="361.5" class="label" text-anchor="end">Kubernetes manifests</text>
+<rect x="210" y="334.0" width="330.0" height="12" rx="2" class="bar-ours"/>
+<text x="547.0" y="344.0" class="small"><tspan class="value ours">164</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="349.0" width="307.7" height="12" rx="2" class="bar"/>
+<text x="524.7" y="359.0" class="small"><tspan class="value">153</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="364.0" width="84.3" height="12" rx="2" class="bar"/>
+<text x="301.3" y="374.0" class="small"><tspan class="value">42.0</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="385.0" x2="880" y2="385.0" class="rule"/>
+<text x="190.0" y="418.5" class="label" text-anchor="end">OpenAPI spec</text>
+<rect x="210" y="391.0" width="330.0" height="12" rx="2" class="bar-ours"/>
+<text x="547.0" y="401.0" class="small"><tspan class="value ours">195</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="406.0" width="213.0" height="12" rx="2" class="bar"/>
+<text x="430.0" y="416.0" class="small"><tspan class="value">126</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="421.0" width="42.3" height="12" rx="2" class="bar"/>
+<text x="259.3" y="431.0" class="small"><tspan class="value">25.0</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="442.0" x2="880" y2="442.0" class="rule"/>
+<text x="190.0" y="475.5" class="label" text-anchor="end">Helm values</text>
+<rect x="210" y="448.0" width="330.0" height="12" rx="2" class="bar-ours"/>
+<text x="547.0" y="458.0" class="small"><tspan class="value ours">418</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="463.0" width="260.9" height="12" rx="2" class="bar"/>
+<text x="477.9" y="473.0" class="small"><tspan class="value">330</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="478.0" width="10.6" height="12" rx="2" class="bar"/>
+<text x="227.6" y="488.0" class="small"><tspan class="value">13.4</tspan><tspan class="libname" dx="6">goccy</tspan><tspan class="note-plain" dx="6">Go</tspan></text>
+<line x1="40" y1="499.0" x2="880" y2="499.0" class="rule"/>
+<text x="190.0" y="532.5" class="label" text-anchor="end">compose files</text>
+<rect x="210" y="505.0" width="330.0" height="12" rx="2" class="bar-ours"/>
+<text x="547.0" y="515.0" class="small"><tspan class="value ours">141</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="520.0" width="175.0" height="12" rx="2" class="bar"/>
+<text x="392.0" y="530.0" class="small"><tspan class="value">74.6</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="535.0" width="52.1" height="12" rx="2" class="bar"/>
+<text x="269.1" y="545.0" class="small"><tspan class="value">22.2</tspan><tspan class="libname" dx="6">libfyaml</tspan><tspan class="note-plain" dx="6">C</tspan></text>
+<line x1="40" y1="556.0" x2="880" y2="556.0" class="rule"/>
+<text x="190.0" y="589.5" class="label" text-anchor="end">Ansible playbooks</text>
+<rect x="210" y="562.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="572.0" class="small"><tspan class="value">86.9</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="577.0" width="325.1" height="12" rx="2" class="bar-ours"/>
+<text x="542.1" y="587.0" class="small"><tspan class="value ours">85.6</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="592.0" width="9.1" height="12" rx="2" class="bar"/>
+<text x="226.1" y="602.0" class="small"><tspan class="value">2.4</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
+<line x1="40" y1="613.0" x2="880" y2="613.0" class="rule"/>
+<text x="190.0" y="646.5" class="label" text-anchor="end">GitHub workflows</text>
+<rect x="210" y="619.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="629.0" class="small"><tspan class="value">269</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="634.0" width="318.1" height="12" rx="2" class="bar-ours"/>
+<text x="535.1" y="644.0" class="small"><tspan class="value ours">259</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="649.0" width="5.2" height="12" rx="2" class="bar"/>
+<text x="222.2" y="659.0" class="small"><tspan class="value">4.2</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
+<line x1="40" y1="670.0" x2="880" y2="670.0" class="rule"/>
+<text x="190.0" y="703.5" class="label" text-anchor="end">block config</text>
+<rect x="210" y="676.0" width="330.0" height="12" rx="2" class="bar-ours"/>
+<text x="547.0" y="686.0" class="small"><tspan class="value ours">151</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="691.0" width="252.7" height="12" rx="2" class="bar"/>
+<text x="469.7" y="701.0" class="small"><tspan class="value">116</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="706.0" width="5.6" height="12" rx="2" class="bar"/>
+<text x="222.6" y="716.0" class="small"><tspan class="value">2.5</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
+<line x1="40" y1="727.0" x2="880" y2="727.0" class="rule"/>
+<text x="190.0" y="745.5" class="label" text-anchor="end">block scalars</text>
+<rect x="210" y="733.0" width="330.0" height="12" rx="2" class="bar-ours"/>
+<text x="547.0" y="743.0" class="small"><tspan class="value ours">329</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<line x1="40" y1="754.0" x2="880" y2="754.0" class="rule"/>
+<text x="190.0" y="787.5" class="label" text-anchor="end">anchors</text>
+<rect x="210" y="760.0" width="330.0" height="12" rx="2" class="bar"/>
+<text x="547.0" y="770.0" class="small"><tspan class="value">99.6</tspan><tspan class="libname" dx="6">rapidyaml (styles, no comments)</tspan><tspan class="note-plain" dx="6">C++</tspan></text>
+<rect x="210" y="775.0" width="247.5" height="12" rx="2" class="bar-ours"/>
+<text x="464.5" y="785.0" class="small"><tspan class="value ours">74.7</tspan><tspan class="libname ours" dx="6">YamlBeef PreserveStyle</tspan><tspan class="note-plain" dx="6">Beef</tspan></text>
+<rect x="210" y="790.0" width="6.6" height="12" rx="2" class="bar"/>
+<text x="223.6" y="800.0" class="small"><tspan class="value">2.0</tspan><tspan class="libname" dx="6">yaml Document</tspan><tspan class="note-plain" dx="6">JavaScript</tspan></text>
+<line x1="40" y1="811.0" x2="880" y2="811.0" class="rule"/>
+<text x="40.0" y="839.0" class="footnote" text-anchor="start">* rapidyaml (styles, no comments) failed block scalars (emits folded continuation lines without indentation; its parser rejects its</text>
+<text x="50.0" y="855.0" class="footnote" text-anchor="start">deep output).</text>
+<text x="40.0" y="875.0" class="footnote" text-anchor="start">* libfyaml failed all but Kubernetes manifests, OpenAPI spec and compose files (parser bug above; experimental comment output does not</text>
+<text x="50.0" y="891.0" class="footnote" text-anchor="start">reparse on some inputs).</text>
+<text x="40.0" y="911.0" class="footnote" text-anchor="start">* goccy failed all but Kubernetes manifests, Helm values and compose files (parser bugs above; emits floats without a decimal point;</text>
+<text x="50.0" y="927.0" class="footnote" text-anchor="start">output its parser rejects).</text>
+<text x="40.0" y="947.0" class="footnote" text-anchor="start">* yaml Document failed block scalars (re-folds more-indented lines wrongly; writes undefined into a deep string).</text>
+<text x="40.0" y="967.0" class="footnote" text-anchor="start">* ruamel.yaml round-trip failed OpenAPI spec and block scalars (re-folding changes spacing, tabs and more-indented lines); did not</text>
+<text x="50.0" y="983.0" class="footnote" text-anchor="start">settle on anchors, block config and Kubernetes manifests (noisy figures).</text>
+<text x="40.0" y="1011.0" class="footer" text-anchor="start">Linux x86-64, single thread, warm · 1 s warm-up, then samples until 60% are within ±10% of their median · median of 3 settled processes · bench/compare</text>
 </svg>

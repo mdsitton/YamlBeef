@@ -483,6 +483,8 @@ extension YamlReaderCore<TCursor>
 			Warn(.TopLevelIndentationIndicator, scope $"A top-level block scalar's indentation indicator counts from column -1 (YAML 1.2.2's grammar): its content starts after {n + indicator} space(s)", start);
 		YamlScalarStyle style = literal ? .Literal : .Folded;
 		int valueStart = mText.Length;
+		// Where its source ends (PreserveStyle): the header's line, then each content line's end
+		int contentEnd = mPos;
 		if (!Avail(mPos))
 		{
 			EmitScalar(style, valueStart, start);
@@ -562,6 +564,7 @@ extension YamlReaderCore<TCursor>
 				mPos += Try!(CheckChar(mPos, false));
 			}
 			mText.Append(mData + lineStart, mPos - lineStart);
+			contentEnd = mPos;
 			if (!Avail(mPos))
 			{
 				// The end of the input ends the last line as a line break would: `|\n  text∎` is
@@ -578,6 +581,7 @@ extension YamlReaderCore<TCursor>
 		if (chomp == 1 && trailingBreaks > 0)
 			mText.Append('\n', trailingBreaks);
 		EmitScalar(style, valueStart, start);
+		mQueue.Back.mEnd = (int32)contentEnd;
 		return .Ok;
 	}
 

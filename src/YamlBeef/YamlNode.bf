@@ -14,15 +14,19 @@ public struct YamlNode : IEquatable<YamlNode>
 {
 	internal YamlDocument mDocument;
 	internal uint32 mId;
+	internal uint32 mGeneration;
 
 	internal this(YamlDocument document, uint32 id)
 	{
 		mDocument = document;
 		mId = id;
+		mGeneration = document.mGeneration;
 	}
 
-	/// @brief Whether the handle names a node (a lookup that finds nothing gives an invalid one).
-	public bool IsValid => mDocument != null && mId != 0 && !mDocument.mNodes[mId].IsRemoved;
+	/// @brief Whether the handle names a node: a lookup that finds nothing gives an invalid one, and a
+	/// node removed, or of a document read again or cleared since, is invalid.
+	public bool IsValid => mDocument != null && mId != 0 && mGeneration == mDocument.mGeneration && mId < (uint32)mDocument.mNodes.Count &&
+		!mDocument.mNodes[mId].IsRemoved;
 
 	/// @brief The document.
 	public YamlDocument Document => mDocument;

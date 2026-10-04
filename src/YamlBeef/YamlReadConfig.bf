@@ -67,6 +67,11 @@ public struct YamlReadConfig
 	/// asked, at no cost to the read.
 	public bool Positions = false;
 
+	/// @brief Documents: keep the source and each node's place in it, so that Write gives the source back
+	/// byte for byte with only the edits written anew (comments, blank lines, quoting, indentation and
+	/// flow layout kept). A Stream is read whole first. UTF-16 and UTF-32 input is written back as UTF-8.
+	public bool PreserveStyle = false;
+
 	/// @brief Report every error instead of stopping at the first (for editors and linters): after an
 	/// error the reader skips the rest of its line, closes what cannot go on (open flow collections, a
 	/// mapping waiting for a value gets an empty one) and reads on, so the events stay balanced.

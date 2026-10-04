@@ -31,7 +31,9 @@ internal enum YamlNodeFlags : uint8
 	/// Collections: flow style.
 	Flow = 2,
 	/// mResolution holds the scalar's resolution.
-	Resolved = 4
+	Resolved = 4,
+	/// Made by a mutation: not read, so no position.
+	New = 8
 }
 
 /// A node: tree links (FormatCore's Tree), what was written (kind, style, tag, anchor, text), and the
@@ -279,6 +281,8 @@ public class YamlDocument
 	/// nonzero ID only.
 	internal InternTable mNames ~ delete _;
 	internal uint32 mRoot;
+	/// Changed by every read and Clear: handles from before are invalid.
+	internal uint32 mGeneration;
 	internal YamlSchema mSchema;
 	internal bool mExplicitStart;
 	internal bool mExplicitEnd;
@@ -312,7 +316,7 @@ public class YamlDocument
 	}
 
 	/// The name table, created by the first name.
-	InternTable Names
+	internal InternTable Names
 	{
 		[Inline]
 		get => mNames ?? (mNames = new .());
@@ -326,6 +330,9 @@ public class YamlDocument
 		mSourceEnd = null;
 		mPositionText = null;
 		mPositionLength = 0;
+		DeleteAndNullify!(mSpans);
+		mDeletions?.Clear();
+		ClearComments();
 		ClearNodes();
 	}
 
@@ -335,6 +342,8 @@ public class YamlDocument
 	{
 		line = 0;
 		column = 0;
+		if (mNodes[id].mFlags.HasFlag(.New))
+			return false;
 		if (mPositions != null && id < (uint32)mPositions.Count && mPositions[id] != 0)
 		{
 			line = (int)(mPositions[id] >> 32);
@@ -370,6 +379,7 @@ public class YamlDocument
 	/// Removes the nodes but keeps the text (the source copy a read is about to use).
 	void ClearNodes()
 	{
+		mGeneration++;
 		mNodes.Clear();
 		mNodes.AddDefault();
 		mNames?.Clear();
@@ -443,6 +453,19 @@ public class YamlDocument
 	public Result<void, YamlParseError> Read(Stream stream, YamlReadConfig config = .())
 	{
 		Clear();
+		// PreserveStyle keeps the source: read whole first
+		if (config.PreserveStyle)
+		{
+			let bytes = scope List<uint8>();
+			if (ReadShell.ReadStreamBytes(stream, config.MaxInputBytes, bytes) case .Err(let error))
+			{
+				var parseError = YamlInput.Error(error);
+				if (!config.SourceName.IsEmpty)
+					parseError.SetSource(config.SourceName);
+				return .Err(parseError);
+			}
+			return Read(StringView((char8*)bytes.Ptr, bytes.Count), config);
+		}
 		let reader = scope YamlReader();
 		reader.Reset(stream, config);
 		return ReadOnly(reader);
@@ -511,6 +534,7 @@ public class YamlDocument
 	{
 		let config = reader.Config;
 		mBuild.mCollect = config.CollectErrors;
+		StartCapture(config.PreserveStyle && reader.InputText.Ptr != null);
 		YamlEvent first;
 		switch (reader.Next())
 		{
@@ -557,6 +581,12 @@ public class YamlDocument
 			{
 			case .DocumentEnd:
 				mExplicitEnd = reader.IsExplicit;
+				if (mSpans != null)
+				{
+					// Where the next document's part of the source starts: after `...`, or at the end
+					reader.Span(let endStart, ?);
+					mEndBoundary = mExplicitEnd ? endStart + 3 : endStart;
+				}
 				return true;
 			case .MappingStart, .SequenceStart:
 				uint32 id = AddNode(reader, event == .MappingStart ? .Mapping : .Sequence);
@@ -568,6 +598,8 @@ public class YamlDocument
 				uint32 id = mBuild.mOpen.PopBack();
 				if (event == .MappingEnd)
 					mBuild.mOpenMappings--;
+				if (mSpans != null)
+					CaptureEnd(reader, id);
 				Completed(id);
 			case .Scalar:
 				uint32 id = AddNode(reader, .Scalar);
@@ -662,6 +694,8 @@ public class YamlDocument
 				mBuild.mAnchors[record.mAnchor] = id;
 			}
 		}
+		if (mSpans != null)
+			Capture(reader, id);
 		return id;
 	}
 
@@ -868,6 +902,9 @@ public class YamlStream
 	/// The copy of the input the documents were read from (their undecoded values are views into it).
 	TextArena mSource ~ delete _;
 	StringView mSourceText;
+	/// Read with PreserveStyle: the UTF-8 text the documents' ranges tile.
+	bool mPreserving;
+	StringView mPreserveText;
 
 	/// @brief An empty stream.
 	public this()
@@ -900,6 +937,8 @@ public class YamlStream
 		ClearAndDeleteItems!(mErrors);
 		mSource.Reset();
 		mSourceText = default;
+		mPreserving = false;
+		mPreserveText = default;
 	}
 
 	/// @brief Every error of a read with YamlReadConfig.CollectErrors, in order (each document's are also
@@ -925,6 +964,19 @@ public class YamlStream
 	public Result<void, YamlParseError> Read(Stream stream, YamlReadConfig config = .())
 	{
 		Clear();
+		// PreserveStyle keeps the source: read whole first
+		if (config.PreserveStyle)
+		{
+			let bytes = scope List<uint8>();
+			if (ReadShell.ReadStreamBytes(stream, config.MaxInputBytes, bytes) case .Err(let error))
+			{
+				var parseError = YamlInput.Error(error);
+				if (!config.SourceName.IsEmpty)
+					parseError.SetSource(config.SourceName);
+				return .Err(parseError);
+			}
+			return Read(StringView((char8*)bytes.Ptr, bytes.Count), config);
+		}
 		let reader = scope YamlReader();
 		reader.Reset(stream, config);
 		return ReadAll(reader);
@@ -975,6 +1027,20 @@ public class YamlStream
 						text = mSource.Copy(text);
 					for (let each in mDocuments)
 						each.SetPositionText(text);
+					// PreserveStyle: the documents' parts tile the text (each to where the next starts)
+					if (reader.Config.PreserveStyle && reader.InputText.Ptr != null)
+					{
+						mPreserving = true;
+						mPreserveText = text;
+						int previous = 0;
+						for (int i < mDocuments.Count)
+						{
+							let each = mDocuments[i];
+							each.mRangeStart = previous;
+							each.mRangeEnd = i == mDocuments.Count - 1 ? text.Length : Math.Max(each.mEndBoundary, previous);
+							previous = each.mRangeEnd;
+						}
+					}
 					// Collect-errors: every error (those after the last document too), the first returned,
 					// and the documents as they could be read
 					for (let each in mDocuments)

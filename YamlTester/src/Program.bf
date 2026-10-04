@@ -20,6 +20,8 @@ namespace YamlTester;
 /// N bytes through an N-byte buffer (raised to the reader's minimum of 16), with any mode.
 /// Options: -schema core|json|failsafe|yaml11, -dup error|last|first|keep, -max-depth N,
 /// -max-alias-expansion N, -warnings (print each warning to stderr as `warning: line:column: message`),
+/// -emit (the reader's events through YamlWriter, styles kept), -emit -canonical (the documents written
+/// normalized), -emit -preserve (the documents read with PreserveStyle and written back: the input),
 /// -collect (YamlReadConfig.CollectErrors: every error to stderr, the first first, the read going on; the
 /// events must stay balanced, exit 5 if they do not), -positions (YamlReadConfig.Positions).
 /// Usage errors exit 2.
@@ -29,16 +31,20 @@ class Program
 	{
 		Events,
 		DocumentEvents,
-		Json
+		Json,
+		Emit
 	}
 
 	public static int Main(String[] args)
 	{
 		if (args.Count > 0 && args[0] == "-schema-test")
 			return SchemaTest.Run(args);
+		if (args.Count > 0 && args[0] == "-mutate")
+			return MutateTest.Run(args);
 		var config = YamlReadConfig();
 		int streamBuffer = 0;
 		bool warnings = false;
+		bool canonical = false;
 		Mode mode = .Events;
 		String path = null;
 		for (int i = 0; i < args.Count; i++)
@@ -54,6 +60,15 @@ class Program
 				continue;
 			case "-json":
 				mode = .Json;
+				continue;
+			case "-emit":
+				mode = .Emit;
+				continue;
+			case "-canonical":
+				canonical = true;
+				continue;
+			case "-preserve":
+				config.PreserveStyle = true;
 				continue;
 			case "-warnings":
 				warnings = true;
@@ -148,7 +163,13 @@ class Program
 			status = Events(reader, output, config.CollectErrors);
 			if (warnings)
 				PrintWarnings(reader);
-		case .DocumentEvents, .Json:
+		case .Emit when !canonical && !config.PreserveStyle:
+			if (stream != null)
+				reader.Reset(stream, config);
+			else
+				reader.Reset(text, config);
+			status = Emit(reader, output);
+		case .DocumentEvents, .Json, .Emit:
 			let documents = scope YamlStream();
 			let result = stream != null ? documents.Read(stream, config) : documents.Read(text, config);
 			if (result case .Err(let error))
@@ -168,6 +189,14 @@ class Program
 			}
 			if (mode == .DocumentEvents)
 				YamlTestEvents.AppendStream(documents, output);
+			else if (mode == .Emit)
+			{
+				if (documents.Write(output) case .Err(let writeError))
+				{
+					output.Clear();
+					status = PrintError(writeError);
+				}
+			}
 			else
 			{
 				for (let document in documents.Documents)
@@ -182,6 +211,7 @@ class Program
 					output.Append('\n');
 				}
 			}
+		default:
 		}
 		Console.Out.Write(output);
 		Console.Out.Flush();
@@ -234,6 +264,50 @@ class Program
 				status = PrintError(error);
 				if (!collect || reader.IsStopped)
 					return status;
+			}
+		}
+	}
+
+	/// The reader's events through YamlWriter, each in the style it was read in (scalar styles, flow or
+	/// block, `---` and `...`), into `output`; on an error nothing is printed and the error goes to stderr.
+	static int Emit(YamlReader reader, String output)
+	{
+		let writer = scope YamlWriter(output);
+		while (true)
+		{
+			switch (reader.Next())
+			{
+			case .Ok(let event):
+				switch (event)
+				{
+				case .DocumentStart:
+					writer.StartDocument(reader.IsExplicit);
+				case .DocumentEnd:
+					writer.EndDocument(reader.IsExplicit);
+				case .MappingStart:
+					writer.StartMapping(reader.CollectionStyle, reader.Anchor, reader.Tag);
+				case .MappingEnd:
+					writer.EndMapping();
+				case .SequenceStart:
+					writer.StartSequence(reader.CollectionStyle, reader.Anchor, reader.Tag);
+				case .SequenceEnd:
+					writer.EndSequence();
+				case .Scalar:
+					writer.Scalar(reader.Value, YamlWriter.StyleOf(reader.ScalarStyle), reader.Anchor, reader.Tag);
+				case .Alias:
+					writer.Alias(reader.Value);
+				case .StreamEnd:
+					if (writer.Finish() case .Err(let writeError))
+					{
+						output.Clear();
+						return PrintError(writeError);
+					}
+					return 0;
+				default:
+				}
+			case .Err(let error):
+				output.Clear();
+				return PrintError(error);
 			}
 		}
 	}

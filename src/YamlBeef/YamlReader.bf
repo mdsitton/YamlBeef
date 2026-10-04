@@ -179,6 +179,16 @@ public class YamlReader
 			mBytes.Describe(out value, out anchor, out tag, out style, out flag, out offset);
 	}
 
+	/// The current event's source range (PreserveStyle): from its properties to after its last character
+	/// (block collections and documents: where they were reported).
+	internal void Span(out int start, out int end)
+	{
+		if (mStreaming)
+			mStream.Span(out start, out end);
+		else
+			mBytes.Span(out start, out end);
+	}
+
 	/// The line and column of `offset` (within the current step for a stream: they locate forward).
 	internal bool Locate(int offset, out int line, out int column)
 	{

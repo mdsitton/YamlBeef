@@ -845,9 +845,9 @@ benchmark's correctness track (section 3).
    `tests/suites/yaml-test-suite` (else print "run `bash tests/fetch-suites.sh`").
 2. Discover the cases (section 1.9 rule 1) and apply `tests/suites-skip.txt` (`id<TAB>reason`,
    expected to stay empty).
-3. For each case and each mode in `MODES` (phase 4: `events stream1 stream16 document-events
-   document-stream16 json collect stream-collect document-collect`; phase 5 adds `emit parse-out`),
-   run `timeout 10 $BIN …` and judge
+3. For each case and each mode in `MODES` (`events stream1 stream16 document-events document-stream16
+   json collect stream-collect document-collect emit canonical parse-out preserve`), run
+   `timeout 10 $BIN …` and judge
    the outcome (section 7.3). The document modes run with `-dup keep`: duplicate keys are a composition
    rule, and 2JQS's two empty keys are valid syntax.
 4. Compare the failures with `tests/expected-failures.txt` (`ID:mode<TAB>reason`, the key format of
@@ -869,6 +869,8 @@ benchmark's correctness track (section 3).
 |---|---|---|
 | valid (no `error`) | `events`, `document-events`, `stream*` | exit 0, and stdout **equals `test.event` byte for byte** |
 | valid | `collect`, `stream-collect`, `document-collect` | exit 0, no errors, stdout equals `test.event` byte for byte |
+| valid | `emit`, `canonical`, `parse-out` | section 7.5 (`tests/tools/yaml-events-normalize.py style` or `full`) |
+| valid | `preserve` | `-emit -preserve` (read with PreserveStyle, written back) prints `in.yaml` byte for byte |
 | error (`error` present) | every reading mode | exit 1, and the first stderr line equals `tests/errors/<id>.err` (golden `line:column: Kind: message`; for subtests the file is `<ID>-<NN>.err`). The golden line must be the same in every mode, so streamed and in-memory reading fail identically. `UPDATE_GOLDEN=1 MODES=events` writes the golden files for review |
 | error | `events` (informational) | the events printed before the error, compared with `test.event`'s prefix. Logged as "prefix differs", never a failure (section 1.5) |
 | error | `collect`, `stream-collect`, `document-collect` | exit 1; first error = golden; the run terminates, and the events stay balanced (YamlTester exits 5 when an end lacks its start, a mapping ends after a key, or a document or the stream ends with collections open) |
@@ -915,7 +917,12 @@ equality does not have, and its C4HZ problem is the tag rule above.
 
 ### 7.5 Emitter checks (`out.yaml`, `emit.yaml`)
 
-The emitter is judged semantically. These checks are independent of each other:
+The emitter is judged semantically. These checks are independent of each other. As implemented
+(phase 5), normalization (a) drops every document marker (the writer starts every document after the
+first with `---`), (c) puts plain, single- and double-quoted scalars in one class, and the canonical
+check also compares `-json` of the input and of the output (`check_written` in test-yaml-suite.sh).
+Two suite files are listed as expected deviations of `parse-out`: 4ABK's `out.yaml` and DK95/07's
+`emit.yaml` write `null` for an empty scalar.
 
 1. **Round trip** (`emit` mode, all 308 valid cases):
    - `$BIN -emit in.yaml` gives Y;
@@ -991,9 +998,12 @@ runner handles them (`SUITES=tests/fixtures`):
 
 ### 7.8 `test-yaml-corpus.sh` (corpus round trip)
 
-Phases 2 and 4 implement step 1 (well-formedness: `-events`, `-stream 16`, `-collect`, `-document-events`
-with `-dup keep` equal to the reader's events and with the default `-dup error`) and check that `-json`
-exits 0 or 4; steps 2 and 3 come with the emitter (phase 5).
+Phases 2, 4 and 5 implement steps 1 to 3: well-formedness (`-events`, `-stream 16`, `-collect`,
+`-document-events` with `-dup keep` equal to the reader's events and with the default `-dup error`;
+`-json` exits 0 or 4), the data round trip (`-emit`, `-emit -canonical` with `-json` compared) and the
+byte-exact one (`-emit -preserve`). `test-yaml-edits.sh` goes further with PreserveStyle: random edits
+(`YamlTester -mutate SEED FILE`) on every valid suite case and every 20th corpus file, the output read
+back and compared with the edited document.
 
 For every `*.yaml`/`*.yml` under `tests/suites/corpora/` (and any directory given as arguments;
 quote paths, since some sources have spaces in file names):

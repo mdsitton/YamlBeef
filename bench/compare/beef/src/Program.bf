@@ -19,6 +19,12 @@ namespace YamlBeefBench;
 ///   yamlbeef-tree   - YamlStream.Read: every document into a YamlDocument (styles, tags, anchors kept,
 ///                     aliases as references, duplicate keys checked as values), then deleted; prints
 ///                     check-text, walked once before timing with aliases expanded.
+///   yamlbeef-emit   - the documents read once (untimed) into YamlStreams, written normalized by
+///                     YamlStream.Write (MB/s of output).
+///   yamlbeef-roundtrip - YamlReader's events straight into a YamlWriter, styles as read.
+///   yamlbeef-preserve  - YamlStream.Read with PreserveStyle and Write: prints whether the output is the
+///                     input byte for byte. emit, roundtrip and preserve print check-events of their
+///                     output read again.
 ///
 /// A .batch input is split at NUL bytes before timing (each stream its own String; one run parses every
 /// stream once). Prints the check line (see ../../reference.py) first, then the timing, under the rule
@@ -124,6 +130,35 @@ class Program
 
 	/// Every event of `text`, or with `stream` of that stream (its text, read through the reader's
 	/// default 64 KiB buffer from its start). @return False on a parse error.
+	/// The reader's events straight into a YamlWriter, each in the style it was read in.
+	static bool RoundTrip(YamlReader reader, StringView text, String output)
+	{
+		reader.Reset(text);
+		let writer = scope YamlWriter(output);
+		while (true)
+		{
+			switch (reader.Next())
+			{
+			case .Ok(let event):
+				switch (event)
+				{
+				case .DocumentStart: writer.StartDocument(reader.IsExplicit);
+				case .DocumentEnd: writer.EndDocument(reader.IsExplicit);
+				case .MappingStart: writer.StartMapping(reader.CollectionStyle, reader.Anchor, reader.Tag);
+				case .MappingEnd: writer.EndMapping();
+				case .SequenceStart: writer.StartSequence(reader.CollectionStyle, reader.Anchor, reader.Tag);
+				case .SequenceEnd: writer.EndSequence();
+				case .Scalar: writer.Scalar(reader.Value, YamlWriter.StyleOf(reader.ScalarStyle), reader.Anchor, reader.Tag);
+				case .Alias: writer.Alias(reader.Value);
+				case .StreamEnd: return writer.Finish() case .Ok;
+				default:
+				}
+			case .Err:
+				return false;
+			}
+		}
+	}
+
 	static bool Events(YamlReader reader, StringView text, ref Check check, MemoryStream stream = null)
 	{
 		if (stream != null)
@@ -225,6 +260,10 @@ class Program
 		let stream = scope YamlStream();
 		let streams = scope List<MemoryStream>();
 		defer { ClearAndDeleteItems!(streams); }
+		let loadedStreams = scope List<YamlStream>();
+		defer { ClearAndDeleteItems!(loadedStreams); }
+		let outputs = scope List<String>();
+		defer { ClearAndDeleteItems!(outputs); }
 		delegate void() op;
 		switch (variant)
 		{
@@ -279,6 +318,72 @@ class Program
 						failed = true;
 				}
 			};
+		case "yamlbeef-emit", "yamlbeef-roundtrip", "yamlbeef-preserve":
+			YamlReadConfig config = .();
+			config.PreserveStyle = variant == "yamlbeef-preserve";
+			// emit: every stream loaded once, outside the timing, and written by each run
+			if (variant == "yamlbeef-emit")
+			{
+				for (let d in docs)
+				{
+					let loaded = new YamlStream();
+					loadedStreams.Add(loaded);
+					if (loaded.Read(d) case .Err(let error))
+					{
+						Console.Error.WriteLine(scope $"{error.mLine}:{error.mColumn}: {error.mMessage}");
+						return 1;
+					}
+				}
+			}
+			for (int i < docs.Count)
+				outputs.Add(new String());
+			op = scope:: [=]() =>
+			{
+				for (int i < docs.Count)
+				{
+					let output = outputs[i];
+					output.Clear();
+					switch (variant)
+					{
+					case "yamlbeef-emit":
+						if (loadedStreams[i].Write(output, YamlWriteOptions()) case .Err)
+							failed = true;
+					case "yamlbeef-roundtrip":
+						if (!RoundTrip(reader, docs[i], output))
+							failed = true;
+					default:
+						if (stream.Read(docs[i], config) case .Err || stream.Write(output) case .Err)
+							failed = true;
+					}
+				}
+			};
+			op();
+			if (failed)
+				return 1;
+			// The output read again: it must say what the input said
+			for (let output in outputs)
+			{
+				if (!Events(reader, output, ref check, null))
+				{
+					Console.Error.WriteLine("the emitted text does not parse");
+					return 1;
+				}
+			}
+			Console.WriteLine(scope $"check-events: {check.mDocs} {check.mMaps} {check.mSeqs} {check.mScalars} {check.mAliases} {check.mNulls} {check.mChars}");
+			if (variant == "yamlbeef-preserve")
+			{
+				bool identical = true;
+				for (int i < docs.Count)
+					identical &= outputs[i] == docs[i];
+				Console.WriteLine(scope $"identical: {identical ? 1 : 0}");
+			}
+			// emit: MB/s of output
+			if (variant == "yamlbeef-emit")
+			{
+				total = 0;
+				for (let output in outputs)
+					total += output.Length;
+			}
 		default:
 			Console.Error.WriteLine(scope $"unknown variant {variant}");
 			return 3;

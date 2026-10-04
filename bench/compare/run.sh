@@ -58,7 +58,8 @@
 # A full run prints results.md (save it: bash run.sh > results.md, then python3 plot.py). With ONLY
 # (merge.sh), for example ONLY='libyaml.*|PyYAML.*' bash run.sh, only the matching implementations
 # are measured and results.md (or the file RESULTS names) is updated in place; inputs not named keep
-# their saved rows. YamlBeef's own columns (events, tree, suite) go in the same way: ONLY='YamlBeef.*'.
+# their saved rows. YamlBeef's own columns (events, tree, emit, roundtrip, preserve, suite) go in the
+# same way: ONLY='YamlBeef.*'.
 set -uo pipefail
 C="$(cd "$(dirname "$0")" && pwd)"
 B="$C/bin"
@@ -213,6 +214,7 @@ EMITTERS=(
 	"YAML::PP::LibYAML|Perl|$PL yamlpp-libyaml-%"
 	"lyaml (LuaJIT)|Lua|luajit $LUA lyaml-%"
 	"lyaml (Lua 5.5)|Lua|lua5.5 $LUA lyaml-%"
+	"YamlBeef|Beef|$BF yamlbeef-%"
 )
 EMIT=("${EMITTERS[@]//\%/emit}")
 ROUNDTRIP=("${EMITTERS[@]//\%/roundtrip}")
@@ -222,6 +224,7 @@ PRESERVE=(
 	"goccy|Go|$GO goccy-preserve"
 	"ruamel.yaml round-trip|Python|$PB ruamel-rt-preserve"
 	"yaml Document|JavaScript|$JS yaml-preserve"
+	"YamlBeef PreserveStyle|Beef|$BF yamlbeef-preserve"
 )
 SUITE=(
 	"libyaml|C|$B/libyaml suite"

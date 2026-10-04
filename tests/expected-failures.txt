@@ -1,1 +1,3 @@
-# Expected failures of test-yaml-suite.sh (ID:mode<TAB>reason): expected to stay empty
+# Expected failures of test-yaml-suite.sh (ID:mode<TAB>reason). Only suite-data quirks belong here.
+4ABK:parse-out	out.yaml writes `null` for an empty scalar (rapidyaml lists it too; docs/test-suites.md §7.5)
+DK95/07:parse-out	emit.yaml writes `null` for the empty document's empty scalar (the same quirk as 4ABK)

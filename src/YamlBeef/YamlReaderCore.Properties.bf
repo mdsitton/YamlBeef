@@ -18,6 +18,8 @@ extension YamlReaderCore<TCursor>
 	Result<void, YamlFailure> ParseProperty(bool flow)
 	{
 		int start = mPos;
+		if (!HasProperties)
+			mPropStart = (int32)start;
 		if (mData[mPos] == '&')
 		{
 			if (mPropAnchorLength >= 0)
@@ -71,6 +73,7 @@ extension YamlReaderCore<TCursor>
 		Try!(ScanName(start, "An alias"));
 		NoteNode();
 		ref EventRecord record = ref AddEvent(.Alias, start);
+		record.mEnd = (int32)mPos;
 		record.mValue = (int32)nameStart;
 		record.mValueLength = (int32)(mText.Length - nameStart);
 		return .Ok;

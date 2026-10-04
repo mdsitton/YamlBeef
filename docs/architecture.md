@@ -10,8 +10,9 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
   (stream, document, mapping, sequence, scalar with its style, alias; anchors and tags as properties)
   over UTF-8, UTF-16 or UTF-32 in memory or a `Stream`; **documents** (`YamlDocument`, `YamlStream`, `YamlNode`) with
   aliases kept as references, duplicate keys checked as values, scalars resolved under the Core, JSON,
-  failsafe or YAML 1.1 schema; and **JSON output**. The emitter and typed mapping are the later phases of
-  `plan.md` §6.
+  failsafe or YAML 1.1 schema; **JSON output**; the **emitter** (`YamlWriter`, documents written
+  normalized); **PreserveStyle** (an unchanged document written back byte for byte, edits spliced in);
+  and the **mutation** API. Typed mapping is a later phase of `plan.md` §6.
 - **Strict and complete.** Everything is checked as it is read: UTF-8, which characters are allowed
   where, indentation and tabs, implicit keys (one line, at most 1024 characters), escapes, block scalar
   headers and indentation, directives and tag handles. The first error stops the read with a located
@@ -42,15 +43,20 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 | `YamlDocument.bf` | `YamlNodeKind`, the node record, `YamlDocument` (reading one document: the composer, anchors, the duplicate-key check, resolution cache), `YamlStream` (every document) |
 | `YamlDocument.Json.bf` | `WriteJson`: the iterative walk with alias expansion, the cycle check and the alias budget |
 | `YamlNode.bf` | The `YamlNode` handle (as written, structure, lookups, resolved values), `YamlNodeList`, `YamlEntry`, `YamlEntryList` |
+| `YamlNode.Mutation.bf` | Setters, structure changes and comments on `YamlNode`; new nodes and links on the document's side |
+| `YamlWriter.bf` | `YamlWriter` (the event writer, its fragment mode for edits), `YamlWriteStyle`, `YamlWriteOptions`, `YamlQuoteStyle`, the scalar analysis |
+| `YamlDocument.Write.bf` | `Write`: the normalized walk through YamlWriter, or PreserveStyle's splicing; `YamlStream.Write` |
+| `YamlDocument.Style.bf` | PreserveStyle: node spans, dirty marks, logical ends, removal ranges, comments, the splices |
 | `YamlSchema.bf` | `YamlSchema`, `YamlValueType`, `YamlIntKind`; `YamlResolver`: the four schemas' rules |
 
 Tests are in `src/YamlBeef/tests/`: `YamlEdgeCaseTests` (spec-reference §15's reader cases the suite
 lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree),
 `YamlDocumentTests` (values, schemas, duplicate keys, aliases, cycles, the alias budget),
-`YamlLimitsTests` (limits, positions, collect-errors), with `YamlTestUtil`. `YamlTester/src/` is the CLI
-(`SchemaTest.bf`: the yaml-test-schema check); `test-yaml-suite.sh`, `test-yaml-schema.sh`,
-`test-yaml-corpus.sh` and `test-yaml-fuzz.sh` the scripts, with `tests/tools/yaml-json-compare.py` and
-`tests/tools/yaml-mutate.py`.
+`YamlLimitsTests` (limits, positions, collect-errors), `YamlWriterTests` (quoting, layout, options),
+`YamlPreserveTests` (edits, comments, streams, handles), with `YamlTestUtil`. `YamlTester/src/` is the CLI
+(`SchemaTest.bf`: the yaml-test-schema check; `MutateTest.bf`: `-mutate`); `test-yaml-suite.sh`,
+`test-yaml-schema.sh`, `test-yaml-corpus.sh`, `test-yaml-fuzz.sh` and `test-yaml-edits.sh` the scripts,
+with `tests/tools/yaml-json-compare.py`, `yaml-mutate.py` and `yaml-events-normalize.py`.
 
 ## 3. Reading
 
@@ -289,3 +295,112 @@ place: one compact JSON text, keys as the key's text, the scalars by their resol
 strings `.inf`, `-.inf`, `.nan`, as the suite's conventions leave them). A collection key is
 NotRepresentable, an invalid scalar InvalidValue. The suite's 279 `in.json` files are compared as JSON
 sequences by value (`tests/tools/yaml-json-compare.py`).
+
+## 5. Writing
+
+### The emitter
+
+`YamlWriter` is libyaml's emitter API shape: StartDocument/EndDocument, StartMapping/StartSequence with a
+style, anchor and tag, Scalar with a requested `YamlWriteStyle`, Alias. It writes as it goes into a
+String, with a frame per open collection. A block collection is opened lazily, at its first entry, so
+that an empty one becomes `[]`/`{}`. It also decides the layout then: compact on the line of the parent's
+`- `, `? ` or `: ` when it has no properties (`- - a`, `- k: v`), else on the next line at its indentation.
+Keys are implicit when they can be (one line, at most 1000 bytes, not a block scalar), else `? `;
+collection keys always use `? `. The first misuse (a node outside a document, a mapping ending after a
+key, an invalid anchor name or UTF-8) is recorded and Finish returns it.
+
+Scalar styles (`Choose`):
+
+- **Plain** when the text reads back as itself (`CanBePlain`: no leading indicator, no `: ` or ` #`, no
+  tabs or line breaks, no flow indicators in flow, not a document marker).
+- **Not Auto-plain** when a Core or YAML 1.1 reader would retype it (`IsRetyped`: `yes`, `0123`, `1_000`,
+  `1:20`, dates, `<<`, `=`).
+- **Literal** for several lines of safe text without trailing blanks.
+- **Quotes** otherwise: single or double (`YamlWriteOptions.Quotes`). Double quotes escape every
+  non-printable character and NEL/LS/PS.
+
+A requested style falls back when it cannot hold the value. Block scalars write their chomping from
+the value's final line breaks, an indentation indicator only when the first line starts with a space,
+and folded text with one blank line per line break between lines that fold.
+
+`YamlDocument.Write(output, options)` walks the tree (no recursion) through the writer, normalized:
+
+- collections in block style;
+- scalars that resolve to a non-string as they were written (a plain `0x1F` stays plain);
+- strings with Auto;
+- tags, anchors and aliases as read.
+
+YamlTester's `-emit` feeds the reader's events straight to the writer with their styles. The suite's
+`emit`, `canonical` and `parse-out` modes and the corpus round trips read the output back
+(`tests/tools/yaml-events-normalize.py` compares the events up to what the writer may change).
+
+### PreserveStyle
+
+A document read with `YamlReadConfig.PreserveStyle` keeps its UTF-8 source and, per node, a
+`YamlNodeSpan`:
+
+- its range: from its properties to after its last character (EventRecord's mStart/mEnd, set by the
+  reader for every event: two stores);
+- where its token starts;
+- flags: Captured, Changed, ChildrenChanged, SubtreeChanged, Empty, Kept.
+
+Mutations mark nodes, and the dirty bits propagate to the root. `WritePreserving` copies the source and
+splices in, sorted by position:
+
+- **A changed node** is written anew in its range by the writer's fragment mode (`StartFragment`: the
+  column, the parent's indentation, whether a block collection may start on the current line, flow), in
+  its old style when it still fits (`WriteNode` with keepStyles).
+- **Added entries** go after the read entry before them, with its column (`- ` or `key: `), or before the
+  first read one.
+- **Removed entries** leave out their lines, with the own-line comments right above them (recorded at
+  removal, while their neighbors are known). A flow entry goes with its comma.
+- **Comments set** replace the source's.
+
+Ties at one position are ordered by a rank: a key before a value written after it; additions after
+the entry before them (deeper collections first) but before the next entry's edits.
+
+A YamlStream's documents tile its source (each to where the next starts: after `...`), so a stream
+written unchanged is its source byte for byte. That includes BOMs, CRLF, comments, blank lines,
+indentation and flow layout.
+
+The hard part is where nodes end, since empty nodes have no text: the reader reports them at the next
+token, possibly lines later. `SubtreeEnd` gives each node's logical end:
+
+- an empty value right after its `:` (or its key when there is none);
+- an empty item after its `-`;
+- an empty key after its `?`;
+- an empty node with properties after them;
+- a block collection where its last read child ends;
+- a keep-chomped block scalar after its trailing blank lines.
+
+A node's end is settled before its children are removed (`SettleEnd`).
+
+`test-yaml-edits.sh` drives this with `YamlTester -mutate SEED FILE`: random edits (set, add, insert,
+remove, change kind, rename, comments), written, read back and compared with the edited document. It
+runs on every valid suite case and a corpus sample. The cases it found are why `SubtreeEnd`,
+`IndicatorBefore` (it skips a comment line to find a `-`), the ranks and the flow-pair rule (`[a: b]`
+holds one entry: written as `{...}` when entries are added) look the way they do. It also found a
+reader bug, a quote inside a plain scalar in a flow key (`{ it's: a }: b`, E167).
+
+### Mutation
+
+`YamlNode` setters:
+
+- `SetString` keeps the node's quotes, or picks plain when that stays a string;
+- `SetInt`, `SetDouble` (`1.0`, `1.0e+21`: floats under Core and 1.1), `SetBool`, `SetNull`;
+- `SetScalar` (text and style as given), `SetMapping`, `SetSequence`;
+- `SetAlias` (giving the target an `idNNN` anchor);
+- `SetTag`, `SetAnchor`, `SetCollectionStyle`.
+
+Structure:
+
+- `Add()` and `Add(key)`, `Set(key)`;
+- `InsertBefore`/`InsertAfter` (items, or entries by key);
+- `Remove`, `RemoveKey`, `Rename`;
+- `KeyNode`, `ValueNode`;
+- `YamlDocument.CreateRoot`.
+
+New nodes are empty (null) until set. Removed nodes stay in the table, marked; handles carry the
+document's generation, so a read or Clear invalidates them. Comments (PreserveStyle only):
+`TryGetCommentBefore`/`SetCommentBefore` for the own-line comments above an entry, and
+`TryGetComment`/`SetComment` for the comment at the end of the line where it ends.

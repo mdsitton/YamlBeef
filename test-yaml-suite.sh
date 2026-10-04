@@ -9,6 +9,8 @@
 #   events     the reader's events from memory (`YamlTester -events`)
 #   stream1    the same from a Stream read 1 byte at a time through a 16-byte buffer (`-stream 1`)
 #   stream16   the same through 16-byte reads (`-stream 16`)
+#   (and document-events, document-stream16, json, the collect modes; emit, canonical and parse-out
+#   check writing: see check_written)
 # A valid case must exit 0 and print its test.event byte for byte. An error case (`error` present) must
 # exit 1 with the first stderr line equal to tests/errors/<ID>.err (<ID>-<NN>.err for subtests): the
 # golden `line:column: Kind: message`, the same in every mode, so streamed and in-memory reads fail
@@ -27,7 +29,7 @@ source "$(dirname "$0")/tools/test-lib.sh"
 
 BIN="${BIN:-./build/Debug_Linux64/YamlTester/YamlTester}"
 SUITE="${SUITE:-tests/suites/yaml-test-suite}"
-MODES="${MODES:-events stream1 stream16 document-events document-stream16 json collect stream-collect document-collect}"
+MODES="${MODES:-events stream1 stream16 document-events document-stream16 json collect stream-collect document-collect emit canonical parse-out preserve}"
 COMPARE="tests/tools/yaml-json-compare.py"
 SKIP="tests/suites-skip.txt"
 
@@ -59,8 +61,76 @@ mode_args() { # mode
 		collect) echo "-collect" ;;
 		stream-collect) echo "-collect -stream 1" ;;
 		document-collect) echo "-document-events -dup keep -collect" ;;
+		# Writing: the output must read back (check_written)
+		emit) echo "-emit" ;;
+		canonical) echo "-emit -canonical -dup keep" ;;
+		parse-out) echo "-events" ;;
+		preserve) echo "-emit -preserve -dup keep" ;;
 		*) echo "unknown mode $1" >&2; exit 2 ;;
 	esac
+}
+
+NORMALIZE="tests/tools/yaml-events-normalize.py"
+
+# A valid case's written output ($TL_TMP/out, from mode_args) read back, or for parse-out the suite's
+# out.yaml and emit.yaml read: prints why it fails (details in $TL_TMP/err) and returns 1, or returns 0.
+#   emit       the output's events equal test.event but for the styles the emitter may change
+#              (yaml-events-normalize.py style)
+#   canonical  the data and tags equal (normalize full), and -json gives the same as the input's
+#   parse-out  each out.yaml / emit.yaml reads to test.event's data and tags (normalize full)
+#   preserve   the documents read with PreserveStyle and written back are in.yaml byte for byte
+check_written() { # mode dir
+	local mode=$1 dir=$2 level=full file
+	[ "$mode" = emit ] && level=style
+	if [ "$mode" = preserve ]; then
+		if ! cmp -s "$dir/in.yaml" "$TL_TMP/out"; then
+			cmp "$dir/in.yaml" "$TL_TMP/out" > "$TL_TMP/err" 2>&1
+			echo "the output is not the input byte for byte"
+			return 1
+		fi
+		return 0
+	fi
+	python3 "$NORMALIZE" $level "$dir/test.event" > "$TL_TMP/expected-events"
+	if [ "$mode" = parse-out ]; then
+		for file in out.yaml emit.yaml; do
+			[ -f "$dir/$file" ] || continue
+			tl_run "$BIN" -events "$dir/$file"
+			if [ "$TL_CLASS" != accepted ]; then echo "$file: rejected (exit $TL_STATUS): $(head -1 "$TL_TMP/err")"; return 1; fi
+			python3 "$NORMALIZE" full "$TL_TMP/out" > "$TL_TMP/got-events"
+			if ! cmp -s "$TL_TMP/expected-events" "$TL_TMP/got-events"; then
+				diff "$TL_TMP/expected-events" "$TL_TMP/got-events" > "$TL_TMP/err"
+				echo "$file: events differ"
+				return 1
+			fi
+		done
+		return 0
+	fi
+	cp "$TL_TMP/out" "$TL_TMP/written.yaml"
+	tl_run "$BIN" -events "$TL_TMP/written.yaml"
+	if [ "$TL_CLASS" != accepted ]; then
+		{ head -1 "$TL_TMP/err"; echo "--- output:"; cat "$TL_TMP/written.yaml"; } > "$TL_TMP/err2"
+		mv "$TL_TMP/err2" "$TL_TMP/err"
+		echo "the output does not read back (exit $TL_STATUS): $(head -1 "$TL_TMP/err")"
+		return 1
+	fi
+	python3 "$NORMALIZE" $level "$TL_TMP/out" > "$TL_TMP/got-events"
+	if ! cmp -s "$TL_TMP/expected-events" "$TL_TMP/got-events"; then
+		{ diff "$TL_TMP/expected-events" "$TL_TMP/got-events"; echo "--- output:"; cat "$TL_TMP/written.yaml"; } > "$TL_TMP/err"
+		echo "the output's events differ"
+		return 1
+	fi
+	if [ "$mode" = canonical ]; then
+		tl_run "$BIN" -json -dup keep "$dir/in.yaml"
+		cp "$TL_TMP/out" "$TL_TMP/json-in"
+		local status=$TL_STATUS
+		tl_run "$BIN" -json -dup keep "$TL_TMP/written.yaml"
+		if [ "$status" != "$TL_STATUS" ] || ! cmp -s "$TL_TMP/json-in" "$TL_TMP/out"; then
+			{ cat "$TL_TMP/json-in"; echo "--- output's:"; cat "$TL_TMP/out"; } > "$TL_TMP/err"
+			echo "the output's JSON differs (exit $status, then $TL_STATUS)"
+			return 1
+		fi
+	fi
+	return 0
 }
 
 cases=$(find "$SUITE" -mindepth 2 -maxdepth 3 -name in.yaml -not -path "$SUITE/name/*" -not -path "$SUITE/tags/*" | sort)
@@ -122,6 +192,11 @@ for input in $cases; do
 					else
 						why="JSON differs: $(head -1 "$TL_TMP/diff")"
 						cp "$TL_TMP/out" "$TL_TMP/err"
+					fi
+				elif [ "$mode" = emit ] || [ "$mode" = canonical ] || [ "$mode" = parse-out ] || [ "$mode" = preserve ]; then
+					if why=$(check_written "$mode" "$dir"); then
+						ok=1
+						valid_ok[$mode]=$((${valid_ok[$mode]} + 1))
 					fi
 				elif ! cmp -s "$TL_TMP/out" "$dir/test.event"; then
 					why="events differ"
