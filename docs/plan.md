@@ -28,7 +28,8 @@ This document is the handoff for the session that starts the implementation. Rea
 |---|---|
 | `BeefSpace.toml`, `BeefProj.toml` | The `YamlBeef` library and the `YamlTester` CLI; the library depends on FormatCore by Git (`Version = "0.1"`, pinned in the git-ignored `BeefSpace_Lock.toml`), as the siblings do: no workspace path override |
 | `src/YamlBeef/` | Phase 1 (done): the event reader `YamlReader` over `YamlReaderCore<TCursor>`, `YamlText`, errors, warnings, the suite's event notation (`YamlTestEvents`); `[Test]`s in `src/YamlBeef/tests/`. `docs/architecture.md` describes it |
-| `YamlTester/`, `test-yaml-suite.sh`, `tests/errors/` | The suite runner (`-events`, `-stream N`) and the 94 golden error lines |
+| `YamlTester/`, `test-yaml-suite.sh`, `tests/errors/` | The suite runner (`-events`, `-document-events`, `-json`, `-stream N`) and the 94 golden error lines |
+| `YamlDocument`, `YamlStream`, `YamlNode`, `YamlSchema`; `test-yaml-schema.sh`, `test-yaml-corpus.sh` | Phase 2 (done): documents, resolution, JSON output, the schema and corpus checks |
 | `test-leaks.sh`, `win-test.sh`, `tools/test-lib.sh`, AGENTS.md's shared block | Vendored from FormatCore by `tools/sync.sh` (`--check` passes) |
 | `tests/fetch-suites.sh` | yaml-test-suite (data release and source, pinned), yaml-spec 1.2.2, yaml-test-schema, nine corpora; ~49 MB into `tests/suites/` |
 | `bench/compare/` | The comparison benchmark (§2.3) |
@@ -223,6 +224,7 @@ on both binaries and the Windows tests, committed.
    design of §4.2; the token-queue fallback was not needed).
 2. **Document, schemas, JSON output.** Composer, node table, aliases, multi-document; Core/JSON/failsafe/1.1
    resolution against yaml-test-schema; `in.json` comparisons (279 cases); corpus well-formedness.
+   **Done 2026-10-04** (status.md lists the defaults chosen for §9 Q2, Q3 and the alias budget).
 3. **Speed.** Join the benchmark tracks (`YamlBeef …` columns), `bench/instructions.sh`, profile.
    Targets: events ≥ 3× libyaml (≥ 250 MB/s), document ≥ 2× libyaml's/libfyaml's document modes and
    approaching ryml's tree, while passing everything.
@@ -271,13 +273,15 @@ Open:
    them. Proposed: applied by default in lookups, typed mapping and export (the document keeps `<<` as
    written), off in a strict mode. The spec reference recommends on, the survey off.
 2. **`%YAML 1.1` documents**: switch to 1.1 resolution automatically (an `Auto` default), or only when
-   configured?
+   configured? *Implemented (phase 2), to confirm*: automatic, `YamlReadConfig.Yaml11Directive` (on).
 3. **Duplicate keys**: an error by default, keys compared by resolved value (`1` = `0x1`) or by text?
-   Options `LastWins`/`FirstWins`/`KeepAll`.
+   Options `LastWins`/`FirstWins`/`KeepAll`. *Implemented (phase 2), to confirm*: an error by default,
+   compared by resolved value, all four options.
 4. **Emitter defaults**: sequences indented under their key or flush (both common), line width and
    folding, quote preference.
 5. **Limits**: `MaxDepth` 512 (decided 2026-10-03, phase 1); the alias budget model (go-yaml's ratio
-   curve or eemeli's weighted count).
+   curve or eemeli's weighted count). *Implemented (phase 2), to confirm*: a count of nodes produced
+   through aliases, automatic limit max(10,000, 10 × the document's nodes).
 6. **Typed reads of aliases**: copies (budgeted) or shared references for class types?
 7. **Lenient mode**: accept PyYAML-style flow closers at the parent's column and tabs where libyaml
    allows them, with warnings? (Hand-written configs do the former.)

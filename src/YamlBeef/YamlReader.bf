@@ -143,6 +143,23 @@ public class YamlReader
 	/// scalar's first character or quote, a collection's first indicator or bracket).
 	public int Offset => mStreaming ? mStream.mEventOffset : mBytes.mEventOffset;
 
+	/// @brief DocumentStart (until the next one): the major version of the document's `%YAML`
+	/// directive, or 0 when it has none.
+	public int VersionMajor => mStreaming ? mStream.mVersionMajor : mBytes.mVersionMajor;
+
+	/// @brief DocumentStart (until the next one): the minor version of the document's `%YAML`
+	/// directive (`%YAML 1.1`: 1).
+	public int VersionMinor => mStreaming ? mStream.mVersionMinor : mBytes.mVersionMinor;
+
+	/// The config the reader was last reset with.
+	internal YamlReadConfig Config => mStreaming ? mStream.[Friend]mConfig : mBytes.[Friend]mConfig;
+
+	/// An error at `offset` of the current event, located as the reader's own errors are.
+	internal YamlParseError MakeError(YamlErrorKind kind, StringView message, int offset, int length = 1)
+	{
+		return mStreaming ? mStream.MakeError(kind, message, offset, length) : mBytes.MakeError(kind, message, offset, length);
+	}
+
 	/// @brief The warnings of the read so far: input YAML 1.2.2 says to accept that likely does not mean
 	/// what its author expected (`%YAML 1.1`, reserved directives). Owned by the reader; cleared by Reset.
 	public List<YamlWarning> Warnings => mStreaming ? mStream.mWarnings : mBytes.mWarnings;

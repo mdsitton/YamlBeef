@@ -162,6 +162,9 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 
 	// The document: its directives
 	bool mYamlDirective;
+	/// The `%YAML` version of the current document (0.0: none); set when its DocumentStart is reported.
+	internal int32 mVersionMajor;
+	internal int32 mVersionMinor;
 	/// %TAG handles and prefixes, alternating.
 	List<String> mTagHandles ~ DeleteContainerAndItems!(_);
 
@@ -642,6 +645,23 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		if (!mConfig.SourceName.IsEmpty)
 			mError.SetSource(mConfig.SourceName);
 		return .();
+	}
+
+	/// An error at `offset` that the reader does not record (the document's composition errors), located
+	/// as the reader's own are. The offset must be within the current step (streams locate forward).
+	internal YamlParseError MakeError(YamlErrorKind kind, StringView message, int offset, int length)
+	{
+		int line = 0;
+		int column = 0;
+		if (mCursor.Locate(offset, var l, var c))
+		{
+			line = l;
+			column = c;
+		}
+		var error = YamlParseError(kind, message, line, column, offset, length);
+		if (!mConfig.SourceName.IsEmpty)
+			error.SetSource(mConfig.SourceName);
+		return error;
 	}
 
 	/// "Expected X, found Y" at mPos (which must be available).

@@ -27,7 +27,8 @@ source "$(dirname "$0")/tools/test-lib.sh"
 
 BIN="${BIN:-./build/Debug_Linux64/YamlTester/YamlTester}"
 SUITE="${SUITE:-tests/suites/yaml-test-suite}"
-MODES="${MODES:-events stream1 stream16}"
+MODES="${MODES:-events stream1 stream16 document-events document-stream16 json}"
+COMPARE="tests/tools/yaml-json-compare.py"
 SKIP="tests/suites-skip.txt"
 
 tl_require_bin "$BIN"
@@ -49,6 +50,10 @@ mode_args() { # mode
 		events) echo "-events" ;;
 		stream1) echo "-stream 1" ;;
 		stream16) echo "-stream 16" ;;
+		# Duplicate keys are a composition rule, not syntax: the suite's 2JQS has two empty keys
+		document-events) echo "-document-events -dup keep" ;;
+		document-stream16) echo "-document-events -dup keep -stream 16" ;;
+		json) echo "-json" ;;
 		*) echo "unknown mode $1" >&2; exit 2 ;;
 	esac
 }
@@ -68,6 +73,7 @@ for mode in $MODES; do
 done
 valid_count=0
 error_count=0
+json_count=0
 
 for input in $cases; do
 	dir=$(dirname "$input")
@@ -84,9 +90,14 @@ for input in $cases; do
 		error_count=$((error_count + 1))
 	else
 		valid_count=$((valid_count + 1))
+		[ -f "$dir/in.json" ] && json_count=$((json_count + 1))
 	fi
 	first_mode=1
 	for mode in $MODES; do
+		# JSON: only the valid cases with an in.json (the others hold null or collection keys)
+		if [ "$mode" = json ] && [ $is_error -eq 0 ] && [ ! -f "$dir/in.json" ]; then
+			continue
+		fi
 		# shellcheck disable=SC2046
 		tl_run "$BIN" $(mode_args "$mode") "$input"
 		ok=0
@@ -98,7 +109,15 @@ for input in $cases; do
 		if [ -z "$why" ]; then
 			if [ $is_error -eq 0 ]; then
 				if [ "$TL_CLASS" != accepted ]; then
-					why="rejected a valid case: $(head -1 "$TL_TMP/err")"
+					why="rejected a valid case (exit $TL_STATUS): $(head -1 "$TL_TMP/err")"
+				elif [ "$mode" = json ]; then
+					if python3 "$COMPARE" "$dir/in.json" "$TL_TMP/out" 2> "$TL_TMP/diff"; then
+						ok=1
+						valid_ok[$mode]=$((${valid_ok[$mode]} + 1))
+					else
+						why="JSON differs: $(head -1 "$TL_TMP/diff")"
+						cp "$TL_TMP/out" "$TL_TMP/err"
+					fi
 				elif ! cmp -s "$TL_TMP/out" "$dir/test.event"; then
 					why="events differ"
 				else
@@ -148,7 +167,11 @@ done
 
 echo "cases: $total ($valid_count valid, $error_count error), skipped: $skipped"
 for mode in $MODES; do
-	echo "$mode: valid events ${valid_ok[$mode]}/$valid_count, errors with golden message ${error_ok[$mode]}/$error_count"
+	if [ "$mode" = json ]; then
+		echo "$mode: valid JSON ${valid_ok[$mode]}/$json_count, errors with golden message ${error_ok[$mode]}/$error_count"
+	else
+		echo "$mode: valid events ${valid_ok[$mode]}/$valid_count, errors with golden message ${error_ok[$mode]}/$error_count"
+	fi
 done
 echo "crashes: $crashes, timeouts: $timeouts"
 echo "error cases whose events before the error differ from test.event's (informational): $prefix_differs/$error_count"

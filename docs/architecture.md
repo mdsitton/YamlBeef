@@ -8,8 +8,10 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 
 - A YAML 1.2.2 library for Beef. Today it has the **pull reader** (`YamlReader`): libyaml's events
   (stream, document, mapping, sequence, scalar with its style, alias; anchors and tags as properties)
-  over UTF-8 in memory or a `Stream`. Documents, schemas, the emitter and typed mapping are the later
-  phases of `plan.md` §6.
+  over UTF-8 in memory or a `Stream`; **documents** (`YamlDocument`, `YamlStream`, `YamlNode`) with
+  aliases kept as references, duplicate keys checked as values, scalars resolved under the Core, JSON,
+  failsafe or YAML 1.1 schema; and **JSON output**. The emitter and typed mapping are the later phases of
+  `plan.md` §6.
 - **Strict and complete.** Everything is checked as it is read: UTF-8, which characters are allowed
   where, indentation and tabs, implicit keys (one line, at most 1024 characters), escapes, block scalar
   headers and indentation, directives and tag handles. The first error stops the read with a located
@@ -34,11 +36,18 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 | `YamlCursor.bf` | `YamlInput`: the cursors' settings from a config, their input errors as `YamlParseError`s |
 | `YamlEvent.bf` | `YamlEvent`, `YamlScalarStyle`, `YamlCollectionStyle` |
 | `YamlError.bf`, `YamlWarning.bf`, `YamlReadConfig.bf` | Error kinds and `YamlParseError`; `YamlWarningKind`, `YamlWarning`; the read config (limits, source name, BOM, stream buffer) |
-| `YamlTestEvents.bf` | The yaml-test-suite's event notation for a reader's event (shared by YamlTester and the tests) |
+| `YamlTestEvents.bf` | The yaml-test-suite's event notation for a reader's event and for a document's or stream's tree (shared by YamlTester and the tests) |
+| `YamlDocument.bf` | `YamlNodeKind`, the node record, `YamlDocument` (reading one document: the composer, anchors, the duplicate-key check, resolution cache), `YamlStream` (every document) |
+| `YamlDocument.Json.bf` | `WriteJson`: the iterative walk with alias expansion, the cycle check and the alias budget |
+| `YamlNode.bf` | The `YamlNode` handle (as written, structure, lookups, resolved values), `YamlNodeList`, `YamlEntry`, `YamlEntryList` |
+| `YamlSchema.bf` | `YamlSchema`, `YamlValueType`, `YamlIntKind`; `YamlResolver`: the four schemas' rules |
 
 Tests are in `src/YamlBeef/tests/`: `YamlEdgeCaseTests` (spec-reference §15's reader cases the suite
-lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree)
-with `YamlTestUtil`. `YamlTester/src/` is the CLI, `test-yaml-suite.sh` the suite runner.
+lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree),
+`YamlDocumentTests` (values, schemas, duplicate keys, aliases, cycles, the alias budget), with
+`YamlTestUtil`. `YamlTester/src/` is the CLI (`SchemaTest.bf`: the yaml-test-schema check);
+`test-yaml-suite.sh`, `test-yaml-schema.sh` and `test-yaml-corpus.sh` the scripts, with
+`tests/tools/yaml-json-compare.py`.
 
 ## 3. Reading
 
@@ -134,4 +143,58 @@ suite's 94 error cases in every mode.
 `%YAML` (one per document; 1.x accepted, 1.1 and 1.3+ with a warning, 2.0 an error), `%TAG` (handles
 reset per document, a repeated one an error) and reserved directives (ignored with a warning) come before
 `---`; a directive after a document needs `...` first. Bare documents follow `...`; a BOM may start any
-document. Warnings (`YamlReader.Warnings`) are kept with their positions; they never stop the read.
+document. Warnings (`YamlReader.Warnings`) are kept with their positions; they never stop the read. The
+`%YAML` version is reported with DocumentStart (`VersionMajor`, `VersionMinor`).
+
+## 4. Documents
+
+### The tree
+
+`YamlDocument` is a table of `YamlNodeRecord`s (FormatCore's `GrowList`, linked by FormatCore's `Tree`:
+parent, first and last child, siblings, count; slot 0 unused) built from the reader's events by an
+iterative composer. A node keeps what was written: its kind (scalar, sequence, mapping, alias), the scalar
+style or flow flag, its tag and anchor as IDs in an `InternTable`, a scalar's text (copied into a
+`TextArena`: the input need not outlive the read) and its byte offset. A mapping's children are its keys
+and values alternately, so a key can be any node (the suite's 15 collection-key cases). One document
+per `YamlDocument` (`Read` rejects a second with MultipleDocuments); `YamlStream` reads them all with one
+reader.
+
+### Aliases
+
+An alias is a node of its own pointing at the anchored node (`mTarget`): the most recent node with that
+name before it in the document, registered when its start event arrives, so an alias inside it (`&a
+[*a]`) refers to it and the document holds the cycle without copying anything. A document is as large as
+its text, whatever its aliases would expand to. An alias to no anchor is `UndefinedAlias`. Value
+accessors look through aliases (`YamlNode.Resolved`); anything that copies (JSON output now) counts the
+nodes it produces through aliases against `MaxAliasExpansion` (automatic: max(10,000, 10 × the document's
+nodes)) and stops at a cycle with `CyclicAlias`.
+
+### Resolution
+
+Scalars resolve to a type on request, under the document's schema (`YamlReadConfig.Schema`, or YAML 1.1
+for a `%YAML 1.1` document), and the result is cached in the record (`YamlResolution`: type, integer
+kind, value bits). `YamlResolver` holds the four schemas' rules, hand-written over FormatCore's
+`DecimalParse`: untagged plain scalars by the schema's expressions (a first-character test skips most
+strings), untagged quoted and block scalars as strings, the standard tags (`!!null`, `!!bool`, `!!int`,
+`!!float`, `!!str`) by their type's expression in that schema (Invalid when the content does not fit, or
+when the schema lacks the tag), any other tag as its text. Integers beyond uint64 keep their digits with
+their radix and sign (`YamlIntKind.Big`), written exactly by FormatCore's `BigDecimal`. yaml-test-schema
+is the oracle (`test-yaml-schema.sh`).
+
+### Duplicate keys
+
+Checked as each key arrives (a scalar or an alias; a collection key is unique by identity), against the
+open mapping's key set: a scan for up to 16 keys, then a hash index. Keys are compared as values
+(`YamlKeyValue`: the resolved type and canonical bits, the text for strings, the tag and text for
+unresolved tags), so `1` and `0x1`, `a` and `"a"`, `~` and an empty key collide (§3.2.1.3). Error (the
+default) reports the second key; LastWins and FirstWins remove an entry with FormatCore's `RemoveSubtree`;
+KeepAll checks nothing. The check happens while the key's event is current, so a stream can still locate
+it.
+
+### JSON output
+
+`WriteJson` walks the tree with an explicit stack (a frame per open collection), expanding aliases in
+place: one compact JSON text, keys as the key's text, the scalars by their resolution (±∞ and NaN as the
+strings `.inf`, `-.inf`, `.nan`, as the suite's conventions leave them). A collection key is
+NotRepresentable, an invalid scalar InvalidValue. The suite's 279 `in.json` files are compared as JSON
+sequences by value (`tests/tools/yaml-json-compare.py`).

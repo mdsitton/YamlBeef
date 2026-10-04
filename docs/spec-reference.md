@@ -592,11 +592,12 @@ first match wins:
 | `true \| false` | `!!bool` |
 | `-? ( 0 \| [1-9] [0-9]* )` | `!!int` |
 | `-? ( 0 \| [1-9] [0-9]* ) ( \. [0-9]* )? ( [eE] [-+]? [0-9]+ )?` | `!!float` |
-| anything else | **error** |
+| anything else | **error** in §10.2's table; yaml-test-schema (and YamlBeef) resolve it to `!!str` |
 
 Note the 1.2.2 float regex accepts `1.` (JSON requires a digit after the dot; the spec says it "cannot be
 addressed in the 1.2.2 specification"). Empty plain scalars and `True`, `~`, `+1`, `.inf` are errors under
-the JSON schema. Canonical forms: int `0 | -? [1-9] [0-9]*`; float `0`, `.inf`, `-.inf`, `.nan` or
+the JSON schema by the table, but strings in yaml-test-schema, the oracle YamlBeef follows (and the spec's
+own examples treat unmatched plain scalars as strings). Canonical forms: int `0 | -? [1-9] [0-9]*`; float `0`, `.inf`, `-.inf`, `.nan` or
 `-? [1-9] ( \. [0-9]* [1-9] )? ( e [-+] [1-9] [0-9]* )?`; bool `true`/`false`; null `null`.
 
 ### 10.3 Core schema (§10.3) — the recommended default

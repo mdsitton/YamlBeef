@@ -40,6 +40,23 @@ public enum YamlErrorKind : uint8
 	/// properties on an alias or on a compact collection.
 	InvalidProperties,
 
+	// Composition (documents)
+	/// @brief An alias (`*name`) with no anchor of that name before it in its document.
+	UndefinedAlias,
+	/// @brief A mapping key equal to an earlier key of the same mapping (YamlReadConfig.DuplicateKeys).
+	DuplicateKey,
+	/// @brief A YamlDocument.Read of a stream with more than one document (read it with YamlStream).
+	MultipleDocuments,
+
+	// Values and conversions
+	/// @brief A scalar whose content does not fit its tag under the schema (`!!int abc`).
+	InvalidValue,
+	/// @brief An alias that refers to a node containing it, where a tree of values is needed (JSON
+	/// output).
+	CyclicAlias,
+	/// @brief A node the target cannot hold: a collection used as a mapping key, in JSON output.
+	NotRepresentable,
+
 	// Limits
 	/// @brief A resource limit of YamlReadConfig was exceeded.
 	ResourceLimitExceeded,

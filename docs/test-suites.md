@@ -845,9 +845,10 @@ benchmark's correctness track (section 3).
    `tests/suites/yaml-test-suite` (else print "run `bash tests/fetch-suites.sh`").
 2. Discover the cases (section 1.9 rule 1) and apply `tests/suites-skip.txt` (`id<TAB>reason`,
    expected to stay empty).
-3. For each case and each mode in `MODES` (phase 1: `events stream1 stream16`; later phases add
-   `document-events json emit parse-out collect`), run `timeout 10 $BIN …` and judge the outcome
-   (section 7.3).
+3. For each case and each mode in `MODES` (phase 2: `events stream1 stream16 document-events
+   document-stream16 json`; later phases add `emit parse-out collect`), run `timeout 10 $BIN …` and judge
+   the outcome (section 7.3). The document modes run with `-dup keep`: duplicate keys are a composition
+   rule, and 2JQS's two empty keys are valid syntax.
 4. Compare the failures with `tests/expected-failures.txt` (`ID:mode<TAB>reason`, the key format of
    FormatCore's `tools/test-lib.sh`). An unlisted failure fails the run, and so does a listed case that
    passes. `UPDATE_EXPECTED=1` rewrites the list for review.
@@ -943,7 +944,12 @@ For each schema YamlBeef offers and each entry of `data/schema-<s>.json`:
 - the error entries (in `schema-<s>.yaml`) must be rejected when loading with that schema;
 - the `yaml11` file is used only if YAML 1.1 resolution is implemented.
 
-All four counts of section 4.1 must pass. No expected failures.
+All four counts of section 4.1 must pass. `test-yaml-schema.sh` (through `YamlTester -schema-test`)
+does it, reading the `.yaml` data files with YamlBeef itself (they hold the error entries the `.json`
+files drop). One entry is an expected mismatch (`tests/schema-expected.txt`): the master file gives
+`!!float 3.3e+3` no json entry (an error) while it resolves the plain `3.3e+3` to a float under json,
+and §10.2's float expression matches it. The data also settles that the JSON schema resolves unmatched
+plain scalars, the empty one included, to strings.
 
 ### 7.7 Hand-written fixtures the suite lacks
 
@@ -976,6 +982,10 @@ runner handles them (`SUITES=tests/fixtures`):
   pattern).
 
 ### 7.8 `test-yaml-corpus.sh` (corpus round trip)
+
+Phase 2 implements step 1 (well-formedness: `-events`, `-stream 16`, `-document-events` with `-dup
+keep` equal to the reader's events and with the default `-dup error`) and checks that `-json` exits 0
+or 4; steps 2 and 3 come with the emitter (phase 5).
 
 For every `*.yaml`/`*.yml` under `tests/suites/corpora/` (and any directory given as arguments;
 quote paths, since some sources have spaces in file names):

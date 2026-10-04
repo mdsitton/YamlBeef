@@ -39,6 +39,8 @@ extension YamlReaderCore<TCursor>
 	void ResetDocument()
 	{
 		mYamlDirective = false;
+		mVersionMajor = 0;
+		mVersionMinor = 0;
 		ClearAndDeleteItems!(mTagHandles);
 	}
 
@@ -279,6 +281,8 @@ extension YamlReaderCore<TCursor>
 		Try!(ExpectDirectiveEnd("%YAML"));
 		if (major != 1)
 			return .Err(Fail(.InvalidDirective, scope $"YAML {major}.{minor} is not supported: this reader reads YAML 1.2", versionStart));
+		mVersionMajor = (int32)major;
+		mVersionMinor = (int32)Math.Min(minor, int32.MaxValue);
 		if (minor < 2)
 			Warn(.Version11, scope $"%YAML 1.{minor}: the document is read as YAML 1.2", start);
 		else if (minor > 2)

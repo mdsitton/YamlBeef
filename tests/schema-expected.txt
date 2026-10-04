@@ -1,0 +1,2 @@
+# Expected mismatches of test-yaml-schema.sh (schema<TAB>input<TAB>reason)
+json	!!float 3.3e+3	The data gives it no json entry (an error), yet resolves the plain 3.3e+3 to a float under json; the JSON schema's float regex (YAML 1.2.2 §10.2.1.4) matches it
