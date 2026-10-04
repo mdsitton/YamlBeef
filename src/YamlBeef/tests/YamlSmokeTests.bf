@@ -8,8 +8,9 @@ static class YamlSmokeTests
 	[Test]
 	public static void Workspace_BuildsOnFormatCore()
 	{
-		Test.Assert(YamlVersion.V1_1 != YamlVersion.V1_2);
-		// FormatCore is reachable through the workspace's path override
+		// FormatCore is reachable through the Git dependency
 		Test.Assert(FormatCoreVersion.Version.Length > 0);
+		let reader = scope YamlReader("a: 1\n");
+		Test.Assert(reader.Next() case .Ok(.StreamStart));
 	}
 }

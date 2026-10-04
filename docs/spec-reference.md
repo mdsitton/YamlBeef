@@ -77,9 +77,11 @@ a final line break.
   reserved `@` and `` ` `` [21] (Example 5.10: a plain scalar may not start with them). Flow indicators
   [23] are `, [ ] { }`. Every indicator is excluded from the first character of a plain scalar except
   `-`, `?`, `:` followed by a "safe" non-space (section 7.1); `%` included: `a: %Y-%m` is an **error**.
-- **Tag/URI characters** [39]–[40]: `%XX` escapes are kept as written — "the YAML processor must not
-  expand such escaped characters. Tag characters must be preserved and compared exactly as presented"
-  (§5.6). Shorthand suffixes cannot contain `!` or flow indicators [40]; verbatim tags can contain `,[]`.
+- **Tag/URI characters** [39]–[40]: §5.6 says `%XX` escapes are kept as written — "the YAML processor
+  must not expand such escaped characters. Tag characters must be preserved and compared exactly as
+  presented" — but the yaml-test-suite decodes them, as libyaml does (6CK3: `!e!tag%21` is `...tag!`),
+  and YamlBeef follows the suite. Shorthand suffixes cannot contain `!` or flow indicators [40]; verbatim
+  tags can contain `,[]`.
 
 ## 2. The stream and documents (ch. 9, §6.8)
 
@@ -1016,7 +1018,9 @@ bytes. Suite IDs are given where the case comes from the yaml-test-suite.
 131. `folded: > first line\n  second line\n` → error (`S4GJ`). `block: ># c\n  x\n` → error (`X4QW`).
 132. `a: | # c\n  # not a comment\n` → `{a: "# not a comment\n"}`.
 133. `--- |1\n␣text\n` → grammar: `" text\n"` (warning); libyaml-style: `"text\n"`.
-134. `a: |\n  text∎` → `{a: "text"}` (clip at end of input); `a: |+\n  text\n\n∎` → `"text\n\n"`.
+134. `a: |\n  text∎` → `{a: "text\n"}`: the end of input ends the last line as a line break would, as the
+     yaml-test-suite (L24T/01, JEF9/02) and eemeli/yaml read it (PyYAML gives `"text"`, as the grammar's
+     `b-chomped-last` would); `a: |+\n  text\n\n∎` → `"text\n\n"`.
 
 ### Flow collections
 
@@ -1059,7 +1063,7 @@ bytes. Suite IDs are given where the case comes from the yaml-test-suite.
 161. `!invalid{}tag scalar` → error (`LHL4`); `- !!str, xxx` → error (`U99R`).
 162. `%TAG !! tag:example.com,2000:app/\n---\n!!int 1 - 3\n` → `<tag:example.com,2000:app/int> "1 - 3"` (`P76L`).
 163. `%TAG !m! !my-\n--- !m!light fluorescent\n` → local tag `!my-light` (`5TYM`). `!foo%21bar x` → tag
-     `!foo%21bar` (not unescaped).
+     `!foo!bar` (decoded, as the suite's 6CK3 expects; see section 1).
 164. `- !!str\n-\n  !!null : a\n  b: !!str\n- !!str : !!null\n` → tagged empty scalars (`FH7J`).
 165. `!!int "42"` → 42; `!!str 42` → `"42"`; `!!int abc` → error at construction; `!!bool yes` (Core) → error.
 166. `x: !!python/object/apply:os.system ["echo hi"]` → OK as data: a sequence with that tag; nothing runs.

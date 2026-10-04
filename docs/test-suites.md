@@ -292,7 +292,9 @@ Further rules:
   | `!<x>` | `<x>` (verbatim) |
   | a lone `!` | `<!>` (non-specific) |
 
-  Percent escapes in tag URIs are not decoded. A node without a tag prints no tag: the event format
+  Percent escapes in tags **are** decoded, as libyaml does: 6CK3's `!e!tag%21` prints
+  `<tag:example.com,2000:app/tag!>` (an earlier version of this document said otherwise; §5.6 of the
+  spec says to keep them, the suite does not). A node without a tag prints no tag: the event format
   never shows resolution.
 - **Anchors** are printed with the name as written. Some adapters renumber them; the suite does not.
 - **Not shown:** directives, comments, scalar positions and the `%YAML` version. Directives and the
@@ -843,11 +845,12 @@ benchmark's correctness track (section 3).
    `tests/suites/yaml-test-suite` (else print "run `bash tests/fetch-suites.sh`").
 2. Discover the cases (section 1.9 rule 1) and apply `tests/suites-skip.txt` (`id<TAB>reason`,
    expected to stay empty).
-3. For each case and each mode in `MODES` (default `events document-events stream1 stream16 json emit
-   parse-out collect`), run `timeout 10 $BIN …` and judge the outcome (section 7.3).
-4. Compare the failures with `tests/expected-failures.txt` (`id<TAB>mode<TAB>reason`, mode `*` for
-   all). An unlisted failure fails the run, and so does a listed case that passes. `UPDATE_EXPECTED=1`
-   rewrites the list for review.
+3. For each case and each mode in `MODES` (phase 1: `events stream1 stream16`; later phases add
+   `document-events json emit parse-out collect`), run `timeout 10 $BIN …` and judge the outcome
+   (section 7.3).
+4. Compare the failures with `tests/expected-failures.txt` (`ID:mode<TAB>reason`, the key format of
+   FormatCore's `tools/test-lib.sh`). An unlisted failure fails the run, and so does a listed case that
+   passes. `UPDATE_EXPECTED=1` rewrites the list for review.
 5. Log to `test-yaml-suite.log` and print a summary per mode:
    - valid events x/308;
    - errors x/94;
@@ -1001,7 +1004,7 @@ rate.
   normalizations).
 - `tests/errors/<id>.err`: golden first-error lines for the 94 error cases, plus the fixtures' cases.
 - `tests/expected-failures.txt`: at release it should hold only
-  `4ABK	parse-out	out.yaml writes null for an empty scalar`.
+  `4ABK:parse-out	out.yaml writes null for an empty scalar`.
 - `tests/suites-skip.txt`: empty.
 - `tests/corpus-expected.txt`: the lists of section 5.
 - `tests/fixtures/`: section 7.7, in the suite's layout.

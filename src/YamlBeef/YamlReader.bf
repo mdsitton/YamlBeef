@@ -1,0 +1,149 @@
+using System;
+using System.Collections;
+using System.IO;
+using FormatCore;
+using internal FormatCore;
+using internal YamlBeef;
+
+namespace YamlBeef;
+
+/// @brief A pull reader over a YAML 1.2.2 stream: each call to `Next` reads the next event
+/// (libyaml's events: stream, document, mapping, sequence, scalar, alias). It builds no document; an
+/// event's texts (`Value`, `Anchor`, `Tag`) are valid until the next call to `Next` or `Reset`.
+///
+/// The input is UTF-8 text in memory, or a Stream read through a buffer. Everything is checked as it
+/// is read: UTF-8, the characters allowed where they are, indentation and tabs, implicit keys, escapes,
+/// directives and tag handles; nesting is limited by `YamlReadConfig.MaxDepth` and costs no stack. The
+/// first error ends the read: `Next` returns it again on every later call.
+///
+/// Scalars are reported with their style and their content after escapes and folding, untyped: tags
+/// are resolved to their full form (`!!str` is `tag:yaml.org,2002:str`) but never select a type, and
+/// aliases are reported as the anchor names they refer to.
+///
+/// ```
+/// let reader = scope YamlReader(text);
+/// while (true)
+/// {
+///     switch (Try!(reader.Next()))
+///     {
+///     case .Scalar: Console.WriteLine(reader.Value);
+///     case .StreamEnd: return .Ok;
+///     default:
+///     }
+/// }
+/// ```
+public class YamlReader
+{
+	internal YamlReaderCore<ByteCursor<YamlText>> mBytes ~ delete _;
+	internal YamlReaderCore<BufferedStreamCursor<YamlText>> mStream ~ delete _;
+	InputState mStreamState ~ delete _;
+	internal bool mStreaming;
+
+	/// @brief Create a reader with no input; call Reset before reading.
+	public this()
+	{
+		mBytes = new .();
+	}
+
+	/// @brief Create a reader over `input`, which must outlive the reader's use of it.
+	/// @param input The YAML text (UTF-8; a leading BOM is skipped).
+	public this(StringView input) : this()
+	{
+		Reset(input);
+	}
+
+	/// @brief Create a reader over `input` with a config.
+	/// @param input The YAML text (UTF-8).
+	/// @param config The limits and source name.
+	public this(StringView input, YamlReadConfig config) : this()
+	{
+		Reset(input, config);
+	}
+
+	/// @brief Start reading `input` from the beginning with the default config, reusing the reader's
+	/// buffers.
+	/// @param input The YAML text (UTF-8; a leading BOM is skipped).
+	public void Reset(StringView input)
+	{
+		Reset(input, .());
+	}
+
+	/// @brief Start reading `input` from the beginning, reusing the reader's buffers.
+	/// @param input The YAML text (UTF-8).
+	/// @param config The limits and source name (only viewed: it must outlive the read).
+	public void Reset(StringView input, YamlReadConfig config)
+	{
+		mStreaming = false;
+		mBytes.Reset(ByteCursor<YamlText>(input, YamlInput.Settings(config)), config);
+	}
+
+	/// @brief Start reading a stream with the default config.
+	/// @param stream The YAML text (UTF-8); read from its current position, and must outlive the
+	/// reader's use of it.
+	public void Reset(Stream stream)
+	{
+		Reset(stream, .());
+	}
+
+	/// @brief Start reading a stream through a buffer of `config.StreamBufferBytes` (see also
+	/// `config.MaxTokenBytes`).
+	/// @param stream The YAML text (UTF-8); read from its current position, and must outlive the
+	/// reader's use of it.
+	/// @param config The limits, buffer size and source name.
+	public void Reset(Stream stream, YamlReadConfig config)
+	{
+		mStreaming = true;
+		if (mStream == null)
+		{
+			mStream = new .();
+			mStreamState = new .();
+		}
+		mStream.Reset(BufferedStreamCursor<YamlText>(stream, mStreamState, YamlInput.Settings(config)), config);
+	}
+
+	/// @brief Read the next event.
+	/// @return The event, or the read's error.
+	public Result<YamlEvent, YamlParseError> Next()
+	{
+		if (!mStreaming)
+		{
+			if (mBytes.NextEvent() case .Ok(let event))
+				return .Ok(event);
+			return .Err(mBytes.mError);
+		}
+		if (mStream.NextEvent() case .Ok(let event))
+			return .Ok(event);
+		return .Err(mStream.mError);
+	}
+
+	/// @brief The last event Next returned.
+	public YamlEvent Event => mStreaming ? mStream.mEvent : mBytes.mEvent;
+
+	/// @brief Scalar: its content (after escapes, folding and chomping; it may hold U+0000). Alias: the
+	/// anchor name it refers to.
+	public StringView Value => mStreaming ? mStream.mValue : mBytes.mValue;
+
+	/// @brief MappingStart, SequenceStart, Scalar: the node's anchor name, or empty when it has none.
+	public StringView Anchor => mStreaming ? mStream.mAnchor : mBytes.mAnchor;
+
+	/// @brief MappingStart, SequenceStart, Scalar: the node's tag in full (`tag:yaml.org,2002:str`,
+	/// `!local`, `!` for the non-specific tag), or empty when it has none.
+	public StringView Tag => mStreaming ? mStream.mTag : mBytes.mTag;
+
+	/// @brief Scalar: how it was written.
+	public YamlScalarStyle ScalarStyle => mStreaming ? mStream.mScalarStyle : mBytes.mScalarStyle;
+
+	/// @brief MappingStart, SequenceStart: block or flow.
+	public YamlCollectionStyle CollectionStyle => (mStreaming ? mStream.mFlag : mBytes.mFlag) ? .Flow : .Block;
+
+	/// @brief DocumentStart: whether it began with `---`. DocumentEnd: whether it ended with `...`.
+	public bool IsExplicit => mStreaming ? mStream.mFlag : mBytes.mFlag;
+
+	/// @brief Byte offset into the input where the event's source starts (a node's first property, a
+	/// scalar's first character or quote, a collection's first indicator or bracket).
+	public int Offset => mStreaming ? mStream.mEventOffset : mBytes.mEventOffset;
+
+	/// @brief The warnings of the read so far: input YAML 1.2.2 says to accept that likely does not mean
+	/// what its author expected (`%YAML 1.1`, reserved directives). Owned by the reader; cleared by Reset.
+	public List<YamlWarning> Warnings => mStreaming ? mStream.mWarnings : mBytes.mWarnings;
+}

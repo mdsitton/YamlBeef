@@ -1,0 +1,137 @@
+# YamlBeef architecture
+
+How YamlBeef works today and why. It is not a task list: open work is in [status.md](status.md), the
+phases still to come in [plan.md](plan.md), the YAML rules in [spec-reference.md](spec-reference.md), the
+suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas are in `AGENTS.md`.
+
+## 1. Overview
+
+- A YAML 1.2.2 library for Beef. Today it has the **pull reader** (`YamlReader`): libyaml's events
+  (stream, document, mapping, sequence, scalar with its style, alias; anchors and tags as properties)
+  over UTF-8 in memory or a `Stream`. Documents, schemas, the emitter and typed mapping are the later
+  phases of `plan.md` §6.
+- **Strict and complete.** Everything is checked as it is read: UTF-8, which characters are allowed
+  where, indentation and tabs, implicit keys (one line, at most 1024 characters), escapes, block scalar
+  headers and indentation, directives and tag handles. The first error stops the read with a located
+  `YamlParseError` (kind, message, line, column in code points, byte offset, length, source name). The
+  whole yaml-test-suite passes (402/402) with no expected-failure list.
+- **Built on FormatCore** from the start: its cursors (`ByteCursor`, `BufferedStreamCursor` over the
+  `YamlText` policy), line counting, UTF-8 and hex helpers, the error carrier (`YamlParseError` is a
+  typealias of `ParseError<YamlErrorKind>`), `GrowList`. What is here is YAML.
+
+## 2. Source layout
+
+| File (`src/YamlBeef/`) | Responsibility |
+|---|---|
+| `YamlReader.bf` | The public reader: Reset (text or Stream, with a `YamlReadConfig`), Next, the current event's properties, Warnings; one core per cursor type |
+| `YamlReaderCore.bf` | `YamlFailure`; `YamlReaderCore<TCursor>`: states and frames, the event queue and its text, Next and the step dispatch, the window helpers, character checks, line handling, errors and warnings |
+| `YamlReaderCore.Document.bf` | The stream: directives (`%YAML`, `%TAG`, reserved), `---`, `...`, BOMs at document starts, tag handle lookup |
+| `YamlReaderCore.Block.bf` | Block nodes and their properties, block sequences and mappings, explicit keys, the implicit-key lookahead, indentation and tabs |
+| `YamlReaderCore.Flow.bf` | Flow sequences and mappings, single-pair mappings in sequences, flow nodes and flow separation |
+| `YamlReaderCore.Scalars.bf` | Plain, single- and double-quoted (escapes, folding) and block scalars (headers, indentation detection, chomping, folding) |
+| `YamlReaderCore.Properties.bf` | Anchors, aliases, tags (verbatim, shorthand through `%TAG`, non-specific) |
+| `YamlText.bf` | YAML's `ITextPolicy`: nothing validated up front, LF/CR/CRLF newlines |
+| `YamlCursor.bf` | `YamlInput`: the cursors' settings from a config, their input errors as `YamlParseError`s |
+| `YamlEvent.bf` | `YamlEvent`, `YamlScalarStyle`, `YamlCollectionStyle` |
+| `YamlError.bf`, `YamlWarning.bf`, `YamlReadConfig.bf` | Error kinds and `YamlParseError`; `YamlWarningKind`, `YamlWarning`; the read config (limits, source name, BOM, stream buffer) |
+| `YamlTestEvents.bf` | The yaml-test-suite's event notation for a reader's event (shared by YamlTester and the tests) |
+
+Tests are in `src/YamlBeef/tests/`: `YamlEdgeCaseTests` (spec-reference §15's reader cases the suite
+lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree)
+with `YamlTestUtil`. `YamlTester/src/` is the CLI, `test-yaml-suite.sh` the suite runner.
+
+## 3. Reading
+
+### No token queue: steps and frames
+
+libyaml's scanner queues tokens so it can insert `KEY` and `BLOCK-MAPPING-START` before a simple key once
+it sees the `:`. YamlBeef has no queue. Its unit of work is a **step**: one node's head (properties, then
+a scalar, an alias or a collection's start) or one structural decision (the next entry, the end of a
+collection, a document boundary). A step appends the events it makes to a small queue (at most one
+scalar or alias, plus collection starts and ends), and Next hands them out one by one before the next
+step runs. Every value, anchor and tag of a step's events is copied into one reused `String` (`mText`),
+decoded, folded and resolved, so an event's views are valid until the next call and the window never
+needs rebasing.
+
+What each open collection expects next is a **frame** on an explicit stack (`GrowList<Frame>`): the state
+(`BlockSeqEntry`, `BlockMapKey`, `FlowMapValue`, …), an indentation and a first-entry flag. A block node
+to read is itself a frame (`BlockNode`, with the parent's indentation `n` and what introduced it: a
+sequence entry, an explicit key or value, an implicit value, a document root), so depth costs a frame,
+never the call stack: `MaxDepth = 0` reads 200,000 nested sequences.
+
+### Implicit keys: one line of lookahead
+
+An implicit key is on one line and at most 1024 characters (§7.4.2, §8.2.2), so whether a node is the
+first key of a block mapping (or the key of a single-pair mapping in a flow sequence) is decided by
+`LookaheadKey`: from the node's start (its properties included) it skips the node on that line (an alias
+name, a quoted scalar, a flow collection by bracket matching, a plain scalar to its `: `) and checks for a
+value indicator. Nothing moves; the real read follows. Keys inside a flow mapping need no lookahead (a
+mapping's entries are keys), and an explicit `?` needs none.
+
+The lookahead stops after 1024 characters (`PastKeyLimit`, counting code points only when the bytes pass
+the limit): nothing longer can be a key. That also bounds what nested flow collections cost, each read
+ahead from its own start: without the bound `[[[…]]]` was quadratic (110 s for 100,000 levels in Debug);
+with it, 200,000 levels take about 2 s in Debug. A line with a key over 1024 characters is therefore read
+as a value and rejected at its `:` (`InvalidKey`, naming both rules).
+
+Properties go with what is on their line: on the line of an implicit key they are the key's (`&a key: v`),
+on lines before a block collection the collection's (`&a\nkey: v`). The properties loop stops before
+properties on a new line that start a key, and a key whose properties were read on its own line is read
+again from them (a rewind within the line).
+
+### Block structure
+
+Columns are byte offsets from the line start, which equal characters there: only spaces and the ASCII
+indicators can precede a block node on its line. `SkipToContent` moves past blank and comment lines and
+leaves the content line's leading spaces (`mLineIndent`) and whether a tab is among its leading white
+space (`mLineTab`). From those:
+
+- a node on a later line is empty when its line is indented `n` or less, but a `-` at exactly `n`
+  continues a BLOCK-OUT node (`key:\n- a`, [201]);
+- a block collection's entries are at the column of its first one; a line indented more that continues
+  nothing is `InvalidIndentation`, less ends the collection, a non-entry at the same column ends a
+  sequence (its parent judges the line) and is an error in a mapping;
+- a tab where indentation is measured is an error; so is a tab between `-`, `?` or `:` and a compact
+  collection on the same line (it would count as indentation, Y79Y); elsewhere tabs are separation;
+- a block collection cannot start on the line of an implicit key or `---`; compact ones (after `-`, `?`,
+  an explicit `:`) cannot have properties;
+- a flow node in block context needs `n + 1` spaces on each of its lines (`s-separate(n+1)`), and only a
+  comment may follow it on its last line.
+
+### Scalars
+
+Plain scalars end at `: `, ` #`, a flow indicator in flow context, or a line that does not continue them
+(less indented than required, a comment, a document marker, a BOM at the line start, `: `); lines fold
+as §6.5 says. Quoted scalars fold the same way, keep escaped white space, and reject a document marker
+or an under-indented line inside them. Block scalars follow libyaml's loop (a held line break that folds
+only between two lines that start with a non-space), with the indentation from the indicator (relative to
+the parent's indentation, so a top-level `|1` counts from column −1, with a warning) or detected from
+the first non-empty line, where a tab counts as content.
+
+Two readings follow the suite over the spec's literal text (status.md): the end of the input ends a last
+line as a line break would (`|\n  text∎` is `"text\n"`, L24T/01), and `%` escapes in tags are decoded
+(6CK3).
+
+### Characters, the window and errors
+
+`YamlText` validates nothing up front: what is allowed depends on where it is (quoted scalars take any
+non-C0 character, `nb-json`; everything else printable characters only; a BOM only at a document's start),
+so `CheckChar` checks UTF-8 and printability as each scanner reads, and errors come in document order,
+identical from memory and from a stream. The core reads a window (`mData[offset]` for absolute offsets in
+`[mBase, mEnd)`) through `Avail`/`AvailN`, which call the cursor's `Fill` at the window's end; for memory
+they fold to compares. The window keeps everything from the current step's start (`mKeep`), so lookahead
+and rewinds stay inside it. Nothing keeps a view into the window across a refill (the `%TAG` handle and a
+tag's handle are copied or held as offsets: views that once dangled there broke the stream modes).
+
+Errors are recorded by `Fail` (located through the cursor) and returned as the empty-but-for-a-byte
+`YamlFailure` (TomlBeef's lesson: an empty struct accepts any conversion); the first one stops the read.
+Messages say what was found and what the rule is (`A tab cannot be used for indentation`, `A key in a
+flow sequence must be on one line with its :`). `tests/errors/` pins the first line of each of the
+suite's 94 error cases in every mode.
+
+### Documents and directives
+
+`%YAML` (one per document; 1.x accepted, 1.1 and 1.3+ with a warning, 2.0 an error), `%TAG` (handles
+reset per document, a repeated one an error) and reserved directives (ignored with a warning) come before
+`---`; a directive after a document needs `...` first. Bare documents follow `...`; a BOM may start any
+document. Warnings (`YamlReader.Warnings`) are kept with their positions; they never stop the read.
