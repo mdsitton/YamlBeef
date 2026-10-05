@@ -45,7 +45,11 @@ public static class YamlBind
 		}
 	}
 
-	static YamlParseError Mismatch(YamlNode node, StringView expected)
+	/// @brief A TypeMismatch error at `node` (for converters): "Expected `expected`, found" what it is.
+	/// @param node The node.
+	/// @param expected What was expected (`a timestamp`).
+	/// @return The error.
+	public static YamlParseError Mismatch(YamlNode node, StringView expected)
 	{
 		let found = scope String();
 		Describe(node, found);
@@ -253,6 +257,41 @@ public static class YamlBind
 		return value;
 	}
 
+	/// @brief A timestamp: a `!!timestamp`, or a string in its form (`2001-12-14`, `2001-12-14 21:59:43.10
+	/// -5`), which the Core schema leaves a string.
+	public static Result<YamlTimestamp, YamlParseError> ReadTimestamp(YamlNode node)
+	{
+		let scalar = Try!(Scalar(node, "a timestamp"));
+		let type = scalar.Type;
+		if ((type == .Timestamp || type == .String) && YamlResolver.TryTimestamp(scalar.Value, let value))
+			return value;
+		return .Err(Mismatch(scalar, "a timestamp"));
+	}
+
+	/// @brief Sets `target` (null: a new one from `alloc`, or the heap; else emptied) to the bytes of a
+	/// `!!binary` node or an untagged string of base64, or to null for a null.
+	public static Result<void, YamlParseError> ReadBinary(YamlNode node, ref YamlBinary target, ITypedAllocator alloc)
+	{
+		let scalar = Try!(Scalar(node, "base64 binary data"));
+		if (IsNullScalar(scalar.mDocument, scalar.mId))
+		{
+			if (alloc == null)
+				delete target;
+			target = null;
+			return .Ok;
+		}
+		let type = scalar.Type;
+		StringView text = scalar.Value;
+		if (type != .Binary && !(type == .String && YamlResolver.IsBase64(text)))
+			return .Err(Mismatch(scalar, "base64 binary data"));
+		if (target == null)
+			target = (alloc != null) ? new:alloc YamlBinary() : new YamlBinary();
+		else
+			target.Clear();
+		YamlResolver.DecodeBase64(text, target);
+		return .Ok;
+	}
+
 	/// @brief A scalar's text (an enum case).
 	public static Result<StringView, YamlParseError> ReadText(YamlNode node)
 	{
@@ -416,6 +455,26 @@ public static class YamlBind
 		else
 			ShortestDouble.Append(text, value, .() { mNotation = .EcmaScript, mFraction = .Mantissa, mExponentPlus = true });
 		writer.Scalar(text, .Plain);
+	}
+
+	/// @brief Writes a timestamp plain (`2001-12-14T21:59:43.1-05:00`: a timestamp under YAML 1.1, a
+	/// string a typed read takes back under Core).
+	public static void WriteTimestamp(YamlWriter writer, YamlTimestamp value)
+	{
+		writer.Scalar(scope String()..Append(value), .Plain);
+	}
+
+	/// @brief Writes bytes as `!!binary` (base64 on one line), or `null`.
+	public static void WriteBinary(YamlWriter writer, YamlBinary value)
+	{
+		if (value == null)
+		{
+			WriteNull(writer);
+			return;
+		}
+		let text = scope String();
+		YamlResolver.EncodeBase64(value, text);
+		writer.Scalar(text, .Auto, default, "tag:yaml.org,2002:binary");
 	}
 
 	/// @brief Writes a string (quoted where it would read as another type), or `null`.

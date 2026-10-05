@@ -6,11 +6,11 @@ Last reviewed: 2026-10-04.
 
 | Check | Expected result |
 |-------|-----------------|
-| `beefbuild -test` (Debug checks) | 77/77 pass |
-| `beefbuild -test -config=TestRelease` (Release settings) | 77/77 pass |
-| `bash ./test-leaks.sh` | 77/77 under LeakSanitizer, no leaks |
-| `bash ./win-test.sh` | 77/77 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
-| `bash ./test-codegen.sh` (vendored from FormatCore) | 18/18 `[YamlObject]` fixtures in `tests/codegen`: 6 build, 12 stop with their message |
+| `beefbuild -test` (Debug checks) | 78/78 pass |
+| `beefbuild -test -config=TestRelease` (Release settings) | 78/78 pass |
+| `bash ./test-leaks.sh` | 78/78 under LeakSanitizer, no leaks |
+| `bash ./win-test.sh` | 78/78 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
+| `bash ./test-codegen.sh` (vendored from FormatCore) | 19/19 `[YamlObject]` fixtures in `tests/codegen`: 6 build, 13 stop with their message |
 | FormatCore's `tools/sync.sh <this repository> --check` | The vendored copies and AGENTS.md's shared block match FormatCore |
 | `bash ./test-yaml-suite.sh` (Debug and `BIN=./build/Release_Linux64/YamlTester/YamlTester`) | 402/402 in `events`, `stream1`, `stream16`, `document-events`, `document-stream16`, `collect`, `stream-collect`, `document-collect` (308 valid cases' events byte for byte; error cases' events balanced) and `json` (279/279 `in.json` equal); `emit` and `canonical` 308/308 (the output reads back to the same events up to styles, and the same data and JSON), `narrow` and `narrow-canonical` the same with lines folded at 8 columns (`-width 8`), `parse-out` 306/308 (4ABK's and DK95/07's suite files write `null` for an empty scalar: `tests/expected-failures.txt`), `preserve` 308/308 byte for byte; 94 error cases rejected with their golden first line (`tests/errors/`) in every mode; empty `tests/suites-skip.txt`; 15/94 error cases print other events before the error than the reference parser (informational) |
 | `bash ./test-yaml-schema.sh` (both binaries) | yaml-test-schema: core 245 valid + 42 error, json 203 + 84, failsafe 191 + 96, yaml11 272 + 15 entries; one expected mismatch (`tests/schema-expected.txt`: the data contradicts itself on json `!!float 3.3e+3`) |
@@ -155,8 +155,8 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 
 | ID | Item | Size |
 |----|------|------|
-| T1 | Typed mapping: no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays, no `YamlTimestamp` or binary fields | M |
-| L1 | Lenient mode covers under-indented closing brackets only; tabs where libyaml takes them and other PyYAML habits (plan §9 Q7) are still errors | S |
+| T1 | Typed mapping: no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays; `YamlBinary` only as a field, not a List's or Dictionary's item (FormatCore's `ValueSpec.NeedsDelete` is false for format scalars, so a container would leak them: a FormatCore fix and release, `case .FormatScalar: return !mType.IsValueType;`) | M |
+| L1 | Lenient mode covers indentation inside flow collections and quoted scalars (what libyaml and PyYAML accept of the suite's error cases, but comments without a space before them: SU5Z, 9JBA, CVW2, X4QW; a trailing directive without `...`: EB22, RHX7, 9HCY, MUS6; `[-]`: YJV2, G5U8; an empty folded scalar's over-indented line: S98Z), which stay errors | S |
 | S4 | Typed reads: 106 instructions per byte on deployments (was 116: `YamlBind` reads records directly, tells nulls without resolving strings, and keys switch on their length first), over the tree's 73 it is built from: the rest is creating and deleting the objects and Strings. Reading straight from events would skip the tree | S |
 | S3 | Emitter speed: 128–284 MB/s of output (30–58 instructions per input byte; `Width`'s check added 0.2–1%) against rapidyaml's 478–1760; what is left is per token: single-character appends, IsRetyped through the resolver for every Auto string, a scope String per quoted scalar | M |
 | E1 | Emitter: no `%TAG` handles for output; the yaml-test-schema "dumped" column is not checked (the writer keeps a value's text, `0x1F` stays `0x1F`) | S |
@@ -192,7 +192,7 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 | Comments (§9 Q8) | Only in documents read with PreserveStyle (eemeli's ownership: the own-line comments right above an entry, the comment at the end of the line where it ends); no Comment events from the reader | Phase 5 default, to confirm |
 | Typed reads of aliases (§9 Q6) | Copies, each charged to MaxAliasExpansion (the same budget as JSON output); an alias inside its own target is CyclicAlias. Shared references would need an ownership mode FormatCore lacks | Phase 6 default, to confirm |
 | Merge keys (§9 Q1) | `YamlReadConfig.MergeKeys` on by default: a plain `<<` (untagged or `!!merge`) merges its mapping or sequence of mappings in lookups, JSON output and typed reads (explicit keys win, earlier sources win, nested merges apply, merged pairs count against the alias budget); the document, writing and PreserveStyle keep `<<` as written; a `<<` whose value is not mergeable is an InvalidValue error; a quoted `"<<"` is an ordinary key; off, `<<` is an ordinary key | Phase 7 default, to confirm |
-| Lenient mode (§9 Q7) | `YamlReadConfig.Lenient` off by default; on, a flow collection's closing bracket at the parent's column is read with an `UnderIndentedFlow` warning | Phase 7 default, to confirm |
+| Lenient mode (§9 Q7) | `YamlReadConfig.Lenient` off by default; on, a line of a flow collection or of a quoted scalar inside a block collection that is indented less than it must be, or with a tab, is read with an `UnderIndentedFlow` or `UnderIndentedQuoted` warning (the suite's 9C9N, Y79Y/003, QB6E, DK95/01 read as libyaml and PyYAML read them; VJP3/00 too, as its valid variant VJP3/01) | Phase 7 default, to confirm |
 | YAML 1.1 types | `!!timestamp` and `!!binary` resolve (and are checked) by their tags in every schema, timestamps also implicitly under Yaml11; `!!set`, `!!omap`, `!!pairs`, `!!map`, `!!seq` are checked for their shape; JSON writes timestamps and binary as their text; `YamlNode.TryGetTimestamp`, `TryGetBinary` | Phase 7 |
 | Typed scalars | A String field takes the scalar's text as written (`NO`, `1.10`, `yes`, `0x1F` stay text; quoted or plain alike), a null (empty, `~`, `null`) leaves it null; bool, integer and float fields take what the document's schema resolves (`yes` is a bool only under YAML 1.1, `0x1F` is 31); field names as declared by default (`Naming`); unknown keys skipped unless Strict; nulls written as `null` unless OmitNulls | Phase 6 default, to confirm |
 | Typed polymorphism | JsonBeef's `Discriminator` and `TypeName` (a key, anywhere in the mapping, written first), plus `Discriminator = "!"` for the mapping's local tag (`!circle {r: 2}`, YAML's own way to name a type); a name no subclass has is InvalidValue, none with an abstract base MissingValue; a class read directly checks the name it is given | T1 |

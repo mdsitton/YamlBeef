@@ -354,6 +354,36 @@ static class YamlObjectTests
 		Test.Assert(YamlSerializer.Read("steps: [!other {name: x}]\n", read) case .Err(let tag) && tag.mKind == .InvalidValue && tag.mPath == "/steps/0");
 	}
 
+	[YamlObject]
+	class Release
+	{
+		public YamlTimestamp date;
+		public YamlTimestamp? built;
+		public List<YamlTimestamp> history ~ delete _;
+		public YamlBinary icon ~ delete _;
+		public YamlBinary none ~ delete _;
+	}
+
+	[Test]
+	public static void TimestampsAndBinary()
+	{
+		// Timestamps tagged, implicit or in a string's form; base64 tagged or not
+		let release = scope Release();
+		Test.Assert(YamlSerializer.Read("date: 2001-12-14\nbuilt: !!timestamp 2001-12-14 21:59:43.10 -5\nhistory: ['2002-1-2t3:04:05Z']\nicon: !!binary R0lG\nnone: AAEC/w==\n", release) case .Ok);
+		Test.Assert(release.date.Year == 2001 && release.date.Day == 14 && !release.date.HasTime);
+		Test.Assert(release.built.Value.Hour == 21 && release.built.Value.Nanosecond == 100000000 && release.built.Value.OffsetMinutes == -300);
+		Test.Assert(release.history[0].Month == 1 && release.history[0].HasZone && release.history[0].OffsetMinutes == 0);
+		Test.Assert(release.icon.Count == 3 && release.icon[0] == (uint8)'G' && release.none.Count == 4 && release.none[3] == 0xFF);
+		let output = scope String();
+		Test.Assert(YamlSerializer.Write(release, output) case .Ok);
+		Test.Assert(output == "date: 2001-12-14\nbuilt: 2001-12-14T21:59:43.1-05:00\nhistory:\n- 2002-01-02T03:04:05Z\nicon: !!binary R0lG\nnone: !!binary AAEC/w==\n");
+		let again = scope Release();
+		Test.Assert(YamlSerializer.Read(output, again) case .Ok && again.built.Value.OffsetMinutes == -300 && again.none[3] == 0xFF);
+		Test.Assert(YamlSerializer.Read("date: tomorrow\n", again) case .Err(let notDate) && notDate.mKind == .TypeMismatch && notDate.mPath == "/date");
+		Test.Assert(YamlSerializer.Read("icon: not base64!\n", again) case .Err(let notBinary) && notBinary.mKind == .TypeMismatch);
+		Test.Assert(YamlSerializer.Read("icon: ~\nbuilt: null\n", again) case .Ok && again.icon == null && !again.built.HasValue);
+	}
+
 	[Test]
 	public static void ReadAll()
 	{

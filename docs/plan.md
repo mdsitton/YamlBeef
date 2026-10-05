@@ -306,6 +306,7 @@ Open:
    (phase 6), to confirm*: copies, charged to MaxAliasExpansion; cycles an error.
 7. **Lenient mode**: accept PyYAML-style flow closers at the parent's column and tabs where libyaml
    allows them, with warnings? (Hand-written configs do the former.) *Implemented (phase 7), to
-   confirm*: `YamlReadConfig.Lenient` (off) accepts the closers with a warning; tabs stay errors.
+   confirm*: `YamlReadConfig.Lenient` (off) accepts, with warnings, lines of flow collections and
+   quoted scalars indented too little or with tabs (closers included); other tabs stay errors.
 8. **Comment events in plain reads**: only in PreserveStyle (proposed) or always available?
    *Implemented (phase 5), to confirm*: only in PreserveStyle documents, as proposed.

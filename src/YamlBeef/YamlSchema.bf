@@ -71,6 +71,34 @@ public struct YamlTimestamp
 	public bool HasZone;
 	/// @brief The zone's offset from UTC in minutes (`-5` is -300).
 	public int32 OffsetMinutes;
+
+	/// @brief The timestamp as YAML 1.1 writes it: `2001-12-14`, or `2001-12-14T21:59:43.1-05:00` (the
+	/// fraction without trailing zeros, `Z` for UTC, no zone for local time).
+	/// @param output The string to append to.
+	public override void ToString(String output)
+	{
+		output.AppendF("{:D4}-{:D2}-{:D2}", Year, Month, Day);
+		if (!HasTime)
+			return;
+		output.AppendF("T{:D2}:{:D2}:{:D2}", Hour, Minute, Second);
+		if (Nanosecond > 0)
+		{
+			let fraction = scope String()..AppendF("{:D9}", Nanosecond);
+			while (fraction.EndsWith('0'))
+				fraction.RemoveFromEnd(1);
+			output.Append('.');
+			output.Append(fraction);
+		}
+		if (!HasZone)
+			return;
+		if (OffsetMinutes == 0)
+		{
+			output.Append('Z');
+			return;
+		}
+		int32 minutes = Math.Abs(OffsetMinutes);
+		output.AppendF("{}{:D2}:{:D2}", OffsetMinutes < 0 ? '-' : '+', minutes / 60, minutes % 60);
+	}
 }
 
 /// @brief What an integer holds.
@@ -291,6 +319,31 @@ internal static class YamlResolver
 				output.Add((uint8)(bits >> count));
 			}
 		}
+	}
+
+	/// Encodes `data` as base64 (with padding, on one line) into `output`.
+	public static void EncodeBase64(Span<uint8> data, String output)
+	{
+		const String cDigits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+		int i = 0;
+		for (; i + 3 <= data.Length; i += 3)
+		{
+			uint32 bits = ((uint32)data[i] << 16) | ((uint32)data[i + 1] << 8) | data[i + 2];
+			output.Append(cDigits[(bits >> 18) & 63]);
+			output.Append(cDigits[(bits >> 12) & 63]);
+			output.Append(cDigits[(bits >> 6) & 63]);
+			output.Append(cDigits[bits & 63]);
+		}
+		int rest = data.Length - i;
+		if (rest == 0)
+			return;
+		uint32 last = (uint32)data[i] << 16;
+		if (rest == 2)
+			last |= (uint32)data[i + 1] << 8;
+		output.Append(cDigits[(last >> 18) & 63]);
+		output.Append(cDigits[(last >> 12) & 63]);
+		output.Append(rest == 2 ? cDigits[(last >> 6) & 63] : '=');
+		output.Append('=');
 	}
 
 	/// An untagged plain scalar under the schema.

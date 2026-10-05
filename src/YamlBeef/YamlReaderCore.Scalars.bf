@@ -180,7 +180,12 @@ extension YamlReaderCore<TCursor>
 				continue;
 			}
 			if (spaces < minIndent)
-				return .Err(Fail(.InvalidIndentation, scope $"The lines of a quoted scalar inside a block collection must be indented at least {minIndent} space(s) (tabs do not count)", indentEnd));
+			{
+				// Lenient: as libyaml and PyYAML read it (`k: "a\nb"`, a tab for the indentation)
+				if (!mConfig.Lenient)
+					return .Err(Fail(.InvalidIndentation, scope $"The lines of a quoted scalar inside a block collection must be indented at least {minIndent} space(s) (tabs do not count)", indentEnd));
+				Warn(.UnderIndentedQuoted, scope $"A line of the quoted scalar is indented less than {minIndent} space(s) (tabs do not count): read leniently", indentEnd);
+			}
 			break;
 		}
 		if (breaks > 0)

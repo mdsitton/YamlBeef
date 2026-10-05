@@ -457,6 +457,11 @@ Values:
 - **Aliases are copied** (plan §9 Q6), since FormatCore's ownership has one owner per object.
   `YamlBind.Resolve` charges each copy's nodes to the document's alias budget (MaxAliasExpansion,
   counted per typed read) and reports an alias inside its own target as CyclicAlias.
+- **YAML 1.1 types** are the format's scalars (`IMappingFormat.FormatScalar`): a `YamlTimestamp` takes a
+  `!!timestamp` or a string in its form (Core leaves `2001-12-14` a string) and is written plain; a
+  `YamlBinary` (a `List<uint8>`, so the planner does not take it for a container) takes `!!binary` or
+  an untagged base64 string and is written `!!binary`. A plain `List<uint8>` stays a sequence of
+  integers.
 - **Polymorphism**, JsonBeef's model: a class with a `Discriminator` (or a base with one) is
   `IsPolymorphic` for the planner, so a field of it may be abstract. Its read looks up the name
   (`YamlBind.TypeNameOf`: the discriminator key's value through merges and aliases, or with `"!"` the
@@ -499,9 +504,11 @@ Merged pairs count against the alias budget in JSON output and typed reads.
 
 ### Lenient mode
 
-`YamlReadConfig.Lenient` accepts, with an `UnderIndentedFlow` warning, a flow collection's closing
-bracket indented less than its lines must be (`args: [\n  "--x"\n]`), which libyaml and PyYAML read.
-Everything else stays strict.
+`YamlReadConfig.Lenient` accepts, with an `UnderIndentedFlow` or `UnderIndentedQuoted` warning per line,
+lines of a flow collection or a quoted scalar inside a block collection that are indented less than
+they must be or with a tab (`args: [\n  "--x"\n]`, `k: [a,\nb]`, `k: "a\nb"`): there indentation
+decides nothing, and libyaml and PyYAML read them. The set comes from running PyYAML (with and without
+libyaml) over the suite's error cases; the rest of what they accept stays strict (status.md L1).
 
 ### YAML 1.1 types
 

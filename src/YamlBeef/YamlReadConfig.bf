@@ -31,8 +31,9 @@ public struct YamlReadConfig
 	/// @brief Documents: what to do with duplicate mapping keys. The reader reports every key.
 	public YamlDuplicateKeys DuplicateKeys = .Error;
 	/// @brief Accept what hand-written files often do that YAML 1.2.2 rejects, as libyaml and PyYAML do,
-	/// each with a warning (YamlReader.Warnings): a flow collection's closing bracket at its parent's
-	/// column (`args: [\n  "--x"\n]`). Off (the default): those are errors.
+	/// each with a warning (YamlReader.Warnings): lines of a flow collection or a quoted scalar inside a
+	/// block collection indented too little or with a tab (`args: [\n  "--x"\n]`, `k: [a,\nb]`,
+	/// `k: "a\nb"`). Off (the default): those are errors.
 	public bool Lenient = false;
 	/// @brief Documents: apply merge keys (YAML 1.1's `<<: *base`, used by docker-compose, GitLab CI,
 	/// Ansible): a plain `<<` key's mapping (or sequence of mappings) adds the entries the mapping does

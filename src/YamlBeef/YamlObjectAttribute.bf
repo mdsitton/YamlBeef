@@ -9,7 +9,8 @@ public typealias YamlNaming = FormatCore.Mapping.NamingPolicy;
 
 /// @brief Generates YamlRead and YamlWrite for a class or struct (IYamlSerializable), through
 /// FormatCore's mapping framework: each public field is a mapping key (its name through Naming, or
-/// [YamlName]). Supported fields: bool, integers, float, double, String, enums, other [YamlObject]
+/// [YamlName]). Supported fields: bool, integers, float, double, String, enums, YamlTimestamp, YamlBinary
+/// (`!!binary`; a field, not a container's item), other [YamlObject]
 /// types, `T?` of value types, `List<T>` and `Dictionary<K, V>` (String, integer or enum keys) of
 /// these, and types with a [YamlConverter]. A class hierarchy with a Discriminator is read
 /// polymorphically.

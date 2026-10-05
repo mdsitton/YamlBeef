@@ -110,8 +110,22 @@ static class YamlExtrasTests
 		{
 		}
 		Test.Assert(reader.Warnings.Count == 2 && reader.Warnings[0].mKind == .UnderIndentedFlow && reader.Warnings[0].mLine == 3);
-		// Only closing brackets: content is not read leniently
-		Test.Assert(document.Read("k: [\na]\n", config) case .Err);
+		// Flow lines and quoted lines under-indented or indented with a tab, as libyaml and PyYAML read
+		// them (the suite's 9C9N, Y79Y/003, QB6E, DK95/01, errors without Lenient)
+		let texts = StringView[]("flow: [a,\nb,\nc]\n", "- [\n\tfoo,\n foo\n ]\n", "quoted: \"a\nb\nc\"\n", "foo: \"bar\n\tbaz\"\n");
+		let jsons = StringView[]("{\"flow\":[\"a\",\"b\",\"c\"]}", "[[\"foo\",\"foo\"]]", "{\"quoted\":\"a b c\"}", "{\"foo\":\"bar baz\"}");
+		for (int i < texts.Count)
+		{
+			Test.Assert(document.Read(texts[i]) case .Err(let error) && error.mKind == .InvalidIndentation);
+			Test.Assert(document.Read(texts[i], config) case .Ok);
+			let output = scope String();
+			Test.Assert(document.WriteJson(output) case .Ok && output == jsons[i]);
+		}
+		let quoted = scope YamlReader("k: \"a\nb\"\n", config);
+		while (quoted.Next() case .Ok(let event) && event != .StreamEnd)
+		{
+		}
+		Test.Assert(quoted.Warnings.Count == 1 && quoted.Warnings[0].mKind == .UnderIndentedQuoted && quoted.Warnings[0].mLine == 2);
 	}
 
 	[Test]

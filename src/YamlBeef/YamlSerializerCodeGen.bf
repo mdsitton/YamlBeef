@@ -14,7 +14,7 @@ public struct YamlMapping : IMappingFormat
 	public static StringView Prefix => "[YamlObject]";
 	public static StringView ConverterAttributeName => "[YamlConverter]";
 	public static StringView UseConverterAttributeName => "[YamlUseConverter]";
-	public static StringView SupportedTypes => "bool, integers, float, double, String, enums, [YamlObject] types, T? of value types, Lists and Dictionaries (String, integer or enum keys) of any of these";
+	public static StringView SupportedTypes => "bool, integers, float, double, String, enums, YamlTimestamp, YamlBinary, [YamlObject] types, T? of value types, Lists and Dictionaries (String, integer or enum keys) of any of these";
 
 	[Comptime]
 	public static bool IsObjectLevel(Type type) => type.HasCustomAttribute<YamlObjectAttribute>();
@@ -48,7 +48,7 @@ public struct YamlMapping : IMappingFormat
 	}
 
 	[Comptime]
-	public static int FormatScalar(Type type) => -1;
+	public static int FormatScalar(Type type) => type == typeof(YamlTimestamp) ? 0 : (type == typeof(YamlBinary) ? 1 : -1);
 
 	[Comptime]
 	public static Type ConverterTarget(TypeDeclaration declaration)
@@ -77,7 +77,16 @@ public struct YamlMapping : IMappingFormat
 			return false;
 		}
 		if (spec.mItem != null)
+		{
+			// (FormatCore's ValueSpec.NeedsDelete is false for format scalars: a container would not
+			// delete the YamlBinary items it owns)
+			if (spec.mItem.mKind == .FormatScalar && !spec.mItem.mType.IsValueType)
+			{
+				why.Append("YamlBinary is supported as a field, not inside a List or Dictionary");
+				return false;
+			}
 			return Allows(member, spec.mItem, why);
+		}
 		return true;
 	}
 
@@ -427,6 +436,20 @@ public static class YamlSerializerCodeGen
 				e.Return(scope $"{inner}\t", error);
 				e.Assign(inner, assign, local);
 			}
+		case .FormatScalar:
+			if (spec.mFormatTag == 1)
+			{
+				// YamlBinary: filled like a String (only a field: Allows)
+				let error = e.Local("er", .. scope .());
+				code.AppendF("{}if (YamlBeef.YamlBind.ReadBinary({}, ref {}, _alloc) case .Err(let {}))\n", inner, node, existing, error);
+				e.Return(scope $"{inner}\t", error);
+			}
+			else
+			{
+				let local = e.Local("ts", .. scope .());
+				EmitResult(e, inner, scope $"YamlBeef.YamlBind.ReadTimestamp({node})", "YamlBeef.YamlTimestamp", local);
+				e.Assign(inner, assign, local);
+			}
 		case .Nullable:
 			code.AppendF("{}if (YamlBeef.YamlBind.IsNull({}))\n", inner, node);
 			e.Assign(scope $"{inner}\t", assign, "null");
@@ -680,6 +703,8 @@ public static class YamlSerializerCodeGen
 			code.AppendF("{}YamlBeef.YamlBind.WriteString(_writer, {});\n", indent, value);
 		case .Enum:
 			EnumEmit.EmitFormat(code, indent, spec.mType, e.mNaming, value, "_writer.Scalar({0}, .Auto);", scope $"{inner}YamlBeef.YamlBind.WriteInteger(_writer, (int64){value});\n");
+		case .FormatScalar:
+			code.AppendF("{}YamlBeef.YamlBind.{}(_writer, {});\n", indent, spec.mFormatTag == 1 ? "WriteBinary" : "WriteTimestamp", value);
 		case .Converter:
 			code.AppendF("{}{}.Write({}, _writer);\n", indent, spec.mConverter.GetFullName(.. scope .()), value);
 		case .Nullable:

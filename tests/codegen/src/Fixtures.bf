@@ -300,6 +300,15 @@ class Bad
 }
 #endif
 
+// FIXTURE BinaryInList: YamlBinary is supported as a field, not inside a List or Dictionary
+#if FIXTURE_BinaryInList
+[YamlObject]
+class Bad
+{
+	public List<YamlBinary> blobs;
+}
+#endif
+
 // FIXTURE DiscriminatorCollision: the key `kind` is the Discriminator
 #if FIXTURE_DiscriminatorCollision
 [YamlObject(Discriminator = "kind")]
