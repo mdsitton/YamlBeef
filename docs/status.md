@@ -10,7 +10,7 @@ Last reviewed: 2026-10-04.
 | `beefbuild -test -config=TestRelease` (Release settings) | 78/78 pass |
 | `bash ./test-leaks.sh` | 78/78 under LeakSanitizer, no leaks |
 | `bash ./win-test.sh` | 78/78 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
-| `bash ./test-codegen.sh` (vendored from FormatCore) | 19/19 `[YamlObject]` fixtures in `tests/codegen`: 6 build, 13 stop with their message |
+| `bash ./test-codegen.sh` (vendored from FormatCore) | 19/19 `[YamlObject]` fixtures in `tests/codegen`: 7 build, 12 stop with their message |
 | FormatCore's `tools/sync.sh <this repository> --check` | The vendored copies and AGENTS.md's shared block match FormatCore |
 | `bash ./test-yaml-suite.sh` (Debug and `BIN=./build/Release_Linux64/YamlTester/YamlTester`) | 402/402 in `events`, `stream1`, `stream16`, `document-events`, `document-stream16`, `collect`, `stream-collect`, `document-collect` (308 valid cases' events byte for byte; error cases' events balanced) and `json` (279/279 `in.json` equal); `emit` and `canonical` 308/308 (the output reads back to the same events up to styles, and the same data and JSON), `narrow` and `narrow-canonical` the same with lines folded at 8 columns (`-width 8`), `parse-out` 306/308 (4ABK's and DK95/07's suite files write `null` for an empty scalar: `tests/expected-failures.txt`), `preserve` 308/308 byte for byte; 94 error cases rejected with their golden first line (`tests/errors/`) in every mode; empty `tests/suites-skip.txt`; 15/94 error cases print other events before the error than the reference parser (informational) |
 | `bash ./test-yaml-schema.sh` (both binaries) | yaml-test-schema: core 245 valid + 42 error, json 203 + 84, failsafe 191 + 96, yaml11 272 + 15 entries; one expected mismatch (`tests/schema-expected.txt`: the data contradicts itself on json `!!float 3.3e+3`) |
@@ -155,7 +155,7 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 
 | ID | Item | Size |
 |----|------|------|
-| T1 | Typed mapping: no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays; `YamlBinary` only as a field, not a List's or Dictionary's item (FormatCore's `ValueSpec.NeedsDelete` is false for format scalars, so a container would leak them: a FormatCore fix and release, `case .FormatScalar: return !mType.IsValueType;`) | M |
+| T1 | Typed mapping: no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays | M |
 | L1 | Lenient mode covers indentation inside flow collections and quoted scalars (what libyaml and PyYAML accept of the suite's error cases, but comments without a space before them: SU5Z, 9JBA, CVW2, X4QW; a trailing directive without `...`: EB22, RHX7, 9HCY, MUS6; `[-]`: YJV2, G5U8; an empty folded scalar's over-indented line: S98Z), which stay errors | S |
 | S4 | Typed reads: 106 instructions per byte on deployments (was 116: `YamlBind` reads records directly, tells nulls without resolving strings, and keys switch on their length first), over the tree's 73 it is built from: the rest is creating and deleting the objects and Strings. Reading straight from events would skip the tree | S |
 | S3 | Emitter speed: 128–284 MB/s of output (30–58 instructions per input byte; `Width`'s check added 0.2–1%) against rapidyaml's 478–1760; what is left is per token: single-character appends, IsRetyped through the resolver for every Auto string, a scope String per quoted scalar | M |

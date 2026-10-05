@@ -300,12 +300,18 @@ class Bad
 }
 #endif
 
-// FIXTURE BinaryInList: YamlBinary is supported as a field, not inside a List or Dictionary
-#if FIXTURE_BinaryInList
+// FIXTURE OkBinaryContainers: OK
+#if FIXTURE_OkBinaryContainers
+// A format scalar that is a class, in containers: owned by them (FormatCore 0.1.4)
+typealias Blobs = Dictionary<String, YamlBinary>;
+
 [YamlObject]
-class Bad
+class Holder
 {
-	public List<YamlBinary> blobs;
+	public YamlBinary one ~ delete _;
+	public List<YamlBinary> list ~ DeleteContainerAndItems!(_);
+	public Blobs named ~ DeleteDictionaryAndKeysAndValues!(_);
+	public List<YamlTimestamp> times ~ delete _;
 }
 #endif
 

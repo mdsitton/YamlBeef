@@ -460,8 +460,8 @@ Values:
 - **YAML 1.1 types** are the format's scalars (`IMappingFormat.FormatScalar`): a `YamlTimestamp` takes a
   `!!timestamp` or a string in its form (Core leaves `2001-12-14` a string) and is written plain; a
   `YamlBinary` (a `List<uint8>`, so the planner does not take it for a container) takes `!!binary` or
-  an untagged base64 string and is written `!!binary`. A plain `List<uint8>` stays a sequence of
-  integers.
+  an untagged base64 string and is written `!!binary`; Lists and Dictionaries own their YamlBinary
+  items (FormatCore 0.1.4's `NeedsDelete`). A plain `List<uint8>` stays a sequence of integers.
 - **Polymorphism**, JsonBeef's model: a class with a `Discriminator` (or a base with one) is
   `IsPolymorphic` for the planner, so a field of it may be abstract. Its read looks up the name
   (`YamlBind.TypeNameOf`: the discriminator key's value through merges and aliases, or with `"!"` the

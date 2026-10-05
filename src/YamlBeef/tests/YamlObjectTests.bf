@@ -362,6 +362,8 @@ static class YamlObjectTests
 		public List<YamlTimestamp> history ~ delete _;
 		public YamlBinary icon ~ delete _;
 		public YamlBinary none ~ delete _;
+		public List<YamlBinary> chunks ~ DeleteContainerAndItems!(_);
+		public Dictionary<String, YamlBinary> files ~ DeleteDictionaryAndKeysAndValues!(_);
 	}
 
 	[Test]
@@ -376,12 +378,22 @@ static class YamlObjectTests
 		Test.Assert(release.icon.Count == 3 && release.icon[0] == (uint8)'G' && release.none.Count == 4 && release.none[3] == 0xFF);
 		let output = scope String();
 		Test.Assert(YamlSerializer.Write(release, output) case .Ok);
-		Test.Assert(output == "date: 2001-12-14\nbuilt: 2001-12-14T21:59:43.1-05:00\nhistory:\n- 2002-01-02T03:04:05Z\nicon: !!binary R0lG\nnone: !!binary AAEC/w==\n");
+		Test.Assert(output == "date: 2001-12-14\nbuilt: 2001-12-14T21:59:43.1-05:00\nhistory:\n- 2002-01-02T03:04:05Z\nicon: !!binary R0lG\nnone: !!binary AAEC/w==\nchunks: null\nfiles: null\n");
 		let again = scope Release();
 		Test.Assert(YamlSerializer.Read(output, again) case .Ok && again.built.Value.OffsetMinutes == -300 && again.none[3] == 0xFF);
 		Test.Assert(YamlSerializer.Read("date: tomorrow\n", again) case .Err(let notDate) && notDate.mKind == .TypeMismatch && notDate.mPath == "/date");
 		Test.Assert(YamlSerializer.Read("icon: not base64!\n", again) case .Err(let notBinary) && notBinary.mKind == .TypeMismatch);
 		Test.Assert(YamlSerializer.Read("icon: ~\nbuilt: null\n", again) case .Ok && again.icon == null && !again.built.HasValue);
+
+		// In containers, which own them: refilled, the old items deleted (LeakSanitizer checks)
+		let blobs = "chunks: [!!binary AAE=, AgM=, ~]\nfiles: {a: !!binary BA==, b: ~}\n";
+		for (int i < 2)
+			Test.Assert(YamlSerializer.Read(blobs, again) case .Ok);
+		Test.Assert(again.chunks.Count == 3 && again.chunks[1][1] == 3 && again.chunks[2] == null && again.files["a"][0] == 4 && again.files["b"] == null);
+		output.Clear();
+		Test.Assert(YamlSerializer.Write(again, output) case .Ok);
+		Test.Assert(output.Contains("chunks:\n- !!binary AAE=\n- !!binary AgM=\n- null\nfiles:\n  a: !!binary BA==\n  b: null\n"));
+		Test.Assert(YamlSerializer.Read("chunks: [AAE=, '!']\n", again) case .Err(let badChunk) && badChunk.mPath == "/chunks/1");
 	}
 
 	[Test]

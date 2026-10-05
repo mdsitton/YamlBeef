@@ -77,16 +77,7 @@ public struct YamlMapping : IMappingFormat
 			return false;
 		}
 		if (spec.mItem != null)
-		{
-			// (FormatCore's ValueSpec.NeedsDelete is false for format scalars: a container would not
-			// delete the YamlBinary items it owns)
-			if (spec.mItem.mKind == .FormatScalar && !spec.mItem.mType.IsValueType)
-			{
-				why.Append("YamlBinary is supported as a field, not inside a List or Dictionary");
-				return false;
-			}
 			return Allows(member, spec.mItem, why);
-		}
 		return true;
 	}
 
@@ -439,10 +430,20 @@ public static class YamlSerializerCodeGen
 		case .FormatScalar:
 			if (spec.mFormatTag == 1)
 			{
-				// YamlBinary: filled like a String (only a field: Allows)
+				// YamlBinary: filled like a String (a container owns its items: FormatCore 0.1.4)
 				let error = e.Local("er", .. scope .());
-				code.AppendF("{}if (YamlBeef.YamlBind.ReadBinary({}, ref {}, _alloc) case .Err(let {}))\n", inner, node, existing, error);
-				e.Return(scope $"{inner}\t", error);
+				if (!existing.IsEmpty)
+				{
+					code.AppendF("{}if (YamlBeef.YamlBind.ReadBinary({}, ref {}, _alloc) case .Err(let {}))\n", inner, node, existing, error);
+					e.Return(scope $"{inner}\t", error);
+				}
+				else
+				{
+					let local = e.Local("bn", .. scope .());
+					code.AppendF("{0}YamlBeef.YamlBinary {1} = null;\n{0}if (YamlBeef.YamlBind.ReadBinary({2}, ref {1}, _alloc) case .Err(let {3}))\n", inner, local, node, error);
+					e.Return(scope $"{inner}\t", error);
+					e.Assign(inner, assign, local);
+				}
 			}
 			else
 			{
