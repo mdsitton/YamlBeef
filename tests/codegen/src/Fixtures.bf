@@ -229,3 +229,82 @@ class Bad
 	[YamlName("a\nb")] public int32 a;
 }
 #endif
+
+// FIXTURE OkPolymorphic: OK
+#if FIXTURE_OkPolymorphic
+// The subclasses are in this project while another (Other) also depends on YamlBeef: found by the
+// mixin-stage lookup (an empty list would stop the build)
+[YamlObject(Discriminator = "kind")]
+abstract class Shape
+{
+	public int32 id;
+}
+
+[YamlObject]
+class Circle : Shape
+{
+	public double r;
+}
+
+[YamlObject(Discriminator = "!")]
+class Step
+{
+	public int32 order;
+}
+
+[YamlObject]
+class Holder
+{
+	public Shape shape ~ delete _;
+	public List<Step> steps ~ DeleteContainerAndItems!(_);
+}
+#endif
+
+// FIXTURE PolymorphicNoSubtypes: found no concrete [YamlObject] class for Fixtures.Shape
+#if FIXTURE_PolymorphicNoSubtypes
+[YamlObject(Discriminator = "kind")]
+abstract class Shape
+{
+	public int32 id;
+}
+
+[YamlObject]
+class Bad
+{
+	public Shape shape;
+}
+#endif
+
+// FIXTURE PolymorphicSameName: have the type name "same"
+#if FIXTURE_PolymorphicSameName
+[YamlObject(Discriminator = "kind")]
+abstract class Shape
+{
+	public int32 id;
+}
+
+[YamlObject(TypeName = "same")]
+class A : Shape
+{
+}
+
+[YamlObject(TypeName = "same")]
+class B : Shape
+{
+}
+
+[YamlObject]
+class Bad
+{
+	public Shape shape;
+}
+#endif
+
+// FIXTURE DiscriminatorCollision: the key `kind` is the Discriminator
+#if FIXTURE_DiscriminatorCollision
+[YamlObject(Discriminator = "kind")]
+class Shape
+{
+	public String kind ~ delete _;
+}
+#endif

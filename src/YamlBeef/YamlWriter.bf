@@ -52,6 +52,10 @@ public struct YamlWriteOptions
 	public StringView NewLine = "\n";
 	/// @brief Write `%YAML 1.2` before every document.
 	public bool VersionDirective = false;
+	/// @brief Lines longer than this are broken at single spaces where a scalar allows it (plain, quoted
+	/// and folded scalars that are not keys, outside flow collections; the break reads back as the
+	/// space); a line without such a space stays long. 0: never.
+	public int Width = 0;
 
 	public this()
 	{
@@ -243,6 +247,7 @@ public class YamlWriter
 		bool explicitKey = key && (chosen == .Literal || chosen == .Folded || value.Length > 1000 || (value.IsEmpty && chosen == .Plain && properties));
 		Place(false, explicitKey, chosen == .Plain && value.IsEmpty && !properties);
 		WriteProperties(anchor, tag);
+		int start = mOutput.Length;
 		switch (chosen)
 		{
 		case .Plain:
@@ -253,11 +258,16 @@ public class YamlWriter
 					Token("~");
 			}
 			else
+			{
 				Token(value);
+				FoldScalar(start, true, key, flow);
+			}
 		case .SingleQuoted:
 			WriteSingle(value);
+			FoldScalar(start, false, key, flow);
 		case .DoubleQuoted:
 			WriteDouble(value);
+			FoldScalar(start, false, key, flow);
 		case .Literal, .Folded:
 			WriteBlock(value, chosen == .Literal);
 		default:
@@ -955,25 +965,7 @@ public class YamlWriter
 	/// break between two lines that do not start with white space).
 	void WriteBlock(StringView value, bool literal)
 	{
-		ref Frame parent = ref mStack.Back;
-		// The parent's indentation (n) and the content's
-		int n;
-		int indent;
-		switch (parent.mContext)
-		{
-		case .Document:
-			n = -1;
-			indent = mOptions.Indent;
-		case .BlockMapping:
-			n = parent.mIndent;
-			indent = parent.mExplicitKey ? n + 2 : n + mOptions.Indent;
-		case .Fragment:
-			n = parent.mIndent;
-			indent = parent.mScalarIndent;
-		default:
-			n = parent.mIndent;
-			indent = n + 2;
-		}
+		int indent = ContentIndent(let n);
 		int textEnd = value.Length;
 		while (textEnd > 0 && value[textEnd - 1] == '\n')
 			textEnd--;
@@ -1029,6 +1021,9 @@ public class YamlWriter
 			{
 				mOutput.Append(' ', indent);
 				mOutput.Append(line);
+				// A folded line that folds may be broken further: its pieces fold back into it
+				if (!literal && previousFolds && mOptions.Width > 0)
+					Fold(mOutput.Length - line.Length, indent, false);
 			}
 			if (lineEnd >= text.Length)
 				break;
@@ -1052,6 +1047,81 @@ public class YamlWriter
 	{
 		mOutput.Append(mOptions.NewLine);
 		mLineStart = mOutput.Length;
+	}
+
+	/// Where the lines of a scalar of the node on top go (a block scalar's content, a flow scalar's
+	/// continuation lines), and its parent's indentation `n`.
+	int ContentIndent(out int n)
+	{
+		ref Frame parent = ref mStack.Back;
+		switch (parent.mContext)
+		{
+		case .Document:
+			n = -1;
+			return mOptions.Indent;
+		case .BlockMapping:
+			n = parent.mIndent;
+			return parent.mExplicitKey ? n + 2 : n + mOptions.Indent;
+		case .Fragment:
+			n = parent.mIndent;
+			return parent.mScalarIndent;
+		default:
+			n = parent.mIndent;
+			return n + 2;
+		}
+	}
+
+	/// YamlWriteOptions.Width: breaks the plain or quoted scalar written from `start` when its line is
+	/// too long, unless it is a key or inside a flow collection.
+	void FoldScalar(int start, bool plain, bool key, bool flow)
+	{
+		if (mOptions.Width > 0 && !key && !flow && Column() > mOptions.Width)
+			Fold(start, ContentIndent(?), plain);
+	}
+
+	/// Breaks the text from `start` to the end (on the current line) at single spaces between other
+	/// characters, so its lines stay within YamlWriteOptions.Width where they can: plain, quoted and
+	/// folded scalars read such a line break back as the space. Continuation lines are indented to
+	/// `indent`; in a plain scalar a line does not start with an indicator.
+	void Fold(int start, int indent, bool plain)
+	{
+		if (Column() <= mOptions.Width)
+			return;
+		let text = scope String(StringView(mOutput, start));
+		mOutput.Length = start;
+		int done = 0;
+		int column = start - mLineStart;
+		int last = -1;
+		for (int i = 1; i <= text.Length; i++)
+		{
+			bool end = i == text.Length;
+			if (!end && !(text[i] == ' ' && text[i - 1] != ' ' && i + 1 < text.Length && text[i + 1] != ' ' && (!plain || !IsPlainIndicator(text[i + 1]))))
+				continue;
+			if (column + (i - done) > mOptions.Width && last >= 0)
+			{
+				mOutput.Append(text.Ptr + done, last - done);
+				mOutput.Append(mOptions.NewLine);
+				mLineStart = mOutput.Length;
+				mOutput.Append(' ', indent);
+				done = last + 1;
+				column = indent;
+			}
+			last = i;
+		}
+		mOutput.Append(text.Ptr + done, text.Length - done);
+	}
+
+	/// Characters a plain continuation line is not started with (indicators, some only before a space,
+	/// but avoided alone too).
+	static bool IsPlainIndicator(char8 c)
+	{
+		switch (c)
+		{
+		case '-', '?', ':', ',', '[', ']', '{', '}', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`':
+			return true;
+		default:
+			return false;
+		}
 	}
 
 	// Checks

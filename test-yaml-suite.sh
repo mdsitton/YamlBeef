@@ -9,8 +9,9 @@
 #   events     the reader's events from memory (`YamlTester -events`)
 #   stream1    the same from a Stream read 1 byte at a time through a 16-byte buffer (`-stream 1`)
 #   stream16   the same through 16-byte reads (`-stream 16`)
-#   (and document-events, document-stream16, json, the collect modes; emit, canonical and parse-out
-#   check writing: see check_written)
+#   (and document-events, document-stream16, json, the collect modes; emit, canonical, narrow,
+#   narrow-canonical (emit and canonical with lines folded at 8 columns), parse-out and preserve check
+#   writing: see check_written)
 # A valid case must exit 0 and print its test.event byte for byte. An error case (`error` present) must
 # exit 1 with the first stderr line equal to tests/errors/<ID>.err (<ID>-<NN>.err for subtests): the
 # golden `line:column: Kind: message`, the same in every mode, so streamed and in-memory reads fail
@@ -29,7 +30,7 @@ source "$(dirname "$0")/tools/test-lib.sh"
 
 BIN="${BIN:-./build/Debug_Linux64/YamlTester/YamlTester}"
 SUITE="${SUITE:-tests/suites/yaml-test-suite}"
-MODES="${MODES:-events stream1 stream16 document-events document-stream16 json collect stream-collect document-collect emit canonical parse-out preserve}"
+MODES="${MODES:-events stream1 stream16 document-events document-stream16 json collect stream-collect document-collect emit canonical narrow narrow-canonical parse-out preserve}"
 COMPARE="tests/tools/yaml-json-compare.py"
 SKIP="tests/suites-skip.txt"
 
@@ -64,6 +65,8 @@ mode_args() { # mode
 		# Writing: the output must read back (check_written)
 		emit) echo "-emit" ;;
 		canonical) echo "-emit -canonical -dup keep" ;;
+		narrow) echo "-emit -width 8" ;;
+		narrow-canonical) echo "-emit -canonical -dup keep -width 8" ;;
 		parse-out) echo "-events" ;;
 		preserve) echo "-emit -preserve -dup keep" ;;
 		*) echo "unknown mode $1" >&2; exit 2 ;;
@@ -77,10 +80,13 @@ NORMALIZE="tests/tools/yaml-events-normalize.py"
 #   emit       the output's events equal test.event but for the styles the emitter may change
 #              (yaml-events-normalize.py style)
 #   canonical  the data and tags equal (normalize full), and -json gives the same as the input's
+#   narrow, narrow-canonical  as emit and canonical
 #   parse-out  each out.yaml / emit.yaml reads to test.event's data and tags (normalize full)
 #   preserve   the documents read with PreserveStyle and written back are in.yaml byte for byte
 check_written() { # mode dir
 	local mode=$1 dir=$2 level=full file
+	[ "$mode" = narrow ] && mode=emit
+	[ "$mode" = narrow-canonical ] && mode=canonical
 	[ "$mode" = emit ] && level=style
 	if [ "$mode" = preserve ]; then
 		if ! cmp -s "$dir/in.yaml" "$TL_TMP/out"; then
@@ -193,7 +199,7 @@ for input in $cases; do
 						why="JSON differs: $(head -1 "$TL_TMP/diff")"
 						cp "$TL_TMP/out" "$TL_TMP/err"
 					fi
-				elif [ "$mode" = emit ] || [ "$mode" = canonical ] || [ "$mode" = parse-out ] || [ "$mode" = preserve ]; then
+				elif [ "$mode" = emit ] || [ "$mode" = canonical ] || [ "$mode" = narrow ] || [ "$mode" = narrow-canonical ] || [ "$mode" = parse-out ] || [ "$mode" = preserve ]; then
 					if why=$(check_written "$mode" "$dir"); then
 						ok=1
 						valid_ok[$mode]=$((${valid_ok[$mode]} + 1))

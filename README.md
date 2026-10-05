@@ -14,7 +14,8 @@ UTF-32, give nodes their line and column, limit what hostile input can cost
 `YamlWriter` writes YAML (plain where it stays the same value, quoted where a YAML 1.1 reader would
 retype it). A document read with `PreserveStyle` writes back byte for byte, comments and layout
 included, with only what was edited written anew. `[YamlObject]` maps classes and structs to YAML and
-back (`YamlSerializer.Read`, `Write`), with located errors and paths (`/spec/replicas`).
+back (`YamlSerializer.Read`, `Write`), with located errors and paths (`/spec/replicas`), and class
+hierarchies named by a key or a tag (`Discriminator`).
 Events run at 3–4× libyaml on real-world files and documents faster than rapidyaml's tree on most inputs
 (`docs/status.md`, "Speed").
 Merge keys (`<<`) apply by default; a lenient mode and YAML 1.1's timestamps and binary data are

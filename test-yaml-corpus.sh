@@ -14,6 +14,7 @@
 #   preserve   `-emit -preserve` (read with PreserveStyle, written back) is the file byte for byte
 #   emit       `-emit` reads back to the same events but for the styles the emitter may change
 #              (tests/tools/yaml-events-normalize.py style)
+#   narrow     `-emit -width 20` (lines folded) the same
 #   canonical  `-emit -canonical` reads back to the same data and tags, and the same `-json`
 # PreserveStyle's edits are checked by test-yaml-edits.sh. Paths in the expected list are
 # relative to the corpus directory; quote them (some sources have spaces in file names). Details go to
@@ -104,6 +105,14 @@ while IFS= read -r -d '' file; do
 	if [ "$TL_CLASS" != accepted ] || ! cmp -s "$TL_TMP/events-style" "$TL_TMP/got"; then
 		diff "$TL_TMP/events-style" "$TL_TMP/got" > "$TL_TMP/diff"
 		fail "$rel" "emit: $TL_CLASS, or the output's events differ" "$TL_TMP/diff"
+	fi
+	tl_run "$BIN" -emit -width 20 "$file"
+	cp "$TL_TMP/out" "$TL_TMP/written.yaml"
+	tl_run "$BIN" -events "$TL_TMP/written.yaml"
+	python3 "$NORMALIZE" style "$TL_TMP/out" > "$TL_TMP/got"
+	if [ "$TL_CLASS" != accepted ] || ! cmp -s "$TL_TMP/events-style" "$TL_TMP/got"; then
+		diff "$TL_TMP/events-style" "$TL_TMP/got" > "$TL_TMP/diff"
+		fail "$rel" "narrow: $TL_CLASS, or the output's events differ" "$TL_TMP/diff"
 	fi
 	tl_run "$BIN" -emit -canonical -dup keep "$file"
 	cp "$TL_TMP/out" "$TL_TMP/written.yaml"

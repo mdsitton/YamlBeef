@@ -297,7 +297,8 @@ Open:
    compared by resolved value, all four options.
 4. **Emitter defaults**: sequences indented under their key or flush (both common), line width and
    folding, quote preference. *Implemented (phase 5), to confirm*: flush (`IndentSequences` off), no
-   folding (no width yet), single quotes then double (`Quotes`); status.md has the full list.
+   folding by default (`Width` 0; a width folds plain, quoted and folded scalars), single quotes then
+   double (`Quotes`); status.md has the full list.
 5. **Limits**: `MaxDepth` 512 (decided 2026-10-03, phase 1); the alias budget model (go-yaml's ratio
    curve or eemeli's weighted count). *Implemented (phase 2), to confirm*: a count of nodes produced
    through aliases, automatic limit max(10,000, 10 × the document's nodes).

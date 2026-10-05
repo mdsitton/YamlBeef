@@ -47,8 +47,87 @@ extension YamlDocument
 	void RemoveChildren(uint32 id)
 	{
 		SettleEnd(id);
+		if (mNodes[id].mFirstChild == 0)
+			return;
+		bool anchors = HasAnchors(id, false);
 		while (mNodes[id].mFirstChild != 0)
 			YamlTree.RemoveSubtree(mNodes.Ptr, mNodes[id].mFirstChild);
+		if (anchors)
+			ReviveAliases();
+	}
+
+	/// Whether a node of the subtree at `top` (or below it only) has an anchor.
+	bool HasAnchors(uint32 top, bool self = true)
+	{
+		uint32 id = self ? top : YamlTree.NextPreorder(mNodes.Ptr, top, top, true);
+		for (; id != 0; id = YamlTree.NextPreorder(mNodes.Ptr, top, id, true))
+		{
+			if (mNodes[id].mAnchor != 0 && mNodes[id].mKind != .Alias)
+				return true;
+		}
+		return false;
+	}
+
+	/// Aliases to removed nodes (a duplicate key's dropped entry, an edit's removal): the first, in
+	/// document order, becomes a copy of its node with the anchor, and the later ones refer to the copy.
+	internal void ReviveAliases()
+	{
+		if (mRoot == 0)
+			return;
+		Dictionary<uint32, uint32> copies = null;
+		// (A block: the dictionary is created later)
+		defer { delete copies; }
+		for (uint32 id = mRoot; id != 0; id = YamlTree.NextPreorder(mNodes.Ptr, mRoot, id, true))
+		{
+			uint32 target = mNodes[id].mTarget;
+			if (mNodes[id].mKind != .Alias || !mNodes[target].IsRemoved)
+				continue;
+			if (copies == null)
+				copies = new .();
+			if (copies.TryGetValue(target, let copy))
+			{
+				mNodes[id].mTarget = copy;
+				if (mNodes[id].mAnchor != mNodes[copy].mAnchor)
+				{
+					mNodes[id].mAnchor = mNodes[copy].mAnchor;
+					MarkChanged(id, .Changed);
+				}
+				continue;
+			}
+			uint32 name = mNodes[id].mAnchor;
+			CopyNode(id, target, copies);
+			if (mNodes[id].mAnchor == 0)
+				mNodes[id].mAnchor = name;
+			for (uint32 from = YamlTree.NextPreorder(mNodes.Ptr, target, target, true); from != 0; from = YamlTree.NextPreorder(mNodes.Ptr, target, from, true))
+			{
+				uint32 node = NewNode(mNodes[from].mKind);
+				CopyNode(node, from, copies);
+				Append(copies[mNodes[from].mParent], node);
+			}
+		}
+	}
+
+	/// Makes `id` (an alias or a new node, without children) what `source` is, without its children;
+	/// an alias inside a copied subtree refers to the copy of its node.
+	void CopyNode(uint32 id, uint32 source, Dictionary<uint32, uint32> copies)
+	{
+		YamlNodeRecord from = mNodes[source];
+		if (from.mKind == .Scalar)
+			SetText(id, from.Text, from.mStyle);
+		else if (from.mKind == .Alias)
+		{
+			SetText(id, "", .Plain);
+			mNodes[id].mKind = .Alias;
+			mNodes[id].mTarget = copies.TryGetValue(from.mTarget, let copy) ? copy : from.mTarget;
+		}
+		else
+		{
+			SetCollection(id, from.mKind);
+			mNodes[id].mFlags |= from.mFlags & (.Flow | .Merge);
+		}
+		mNodes[id].mTag = from.mTag;
+		mNodes[id].mAnchor = from.mAnchor;
+		copies[source] = id;
 	}
 
 	/// Makes `id` a scalar with `text` written in `style` (its tag kept).
@@ -118,10 +197,13 @@ extension YamlDocument
 	{
 		uint32 parent = mNodes[first].mParent;
 		RemoveSource(parent, first, last);
+		bool anchors = HasAnchors(first) || (last != first && HasAnchors(last));
 		if (last != first)
 			YamlTree.RemoveSubtree(mNodes.Ptr, last);
 		YamlTree.RemoveSubtree(mNodes.Ptr, first);
 		MarkChanged(parent, .ChildrenChanged);
+		if (anchors)
+			ReviveAliases();
 	}
 
 	/// An anchor name no node has (`id001`, ...), for an alias to a node without one.

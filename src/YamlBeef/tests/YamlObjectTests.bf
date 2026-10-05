@@ -281,6 +281,79 @@ static class YamlObjectTests
 		Test.Assert(output == "id: 4\ndisplay_name: four\n");
 	}
 
+	[YamlObject(Discriminator = "kind")]
+	abstract class Shape
+	{
+		public String label ~ delete _;
+	}
+
+	[YamlObject]
+	class Circle : Shape
+	{
+		public double r;
+	}
+
+	[YamlObject(TypeName = "box")]
+	class Square : Shape
+	{
+		public double side;
+	}
+
+	[YamlObject]
+	class Drawing
+	{
+		public List<Shape> shapes ~ DeleteContainerAndItems!(_);
+		public Shape main ~ delete _;
+	}
+
+	[YamlObject(Discriminator = "!", Naming = .SnakeCase)]
+	class Step
+	{
+		public String name ~ delete _;
+	}
+
+	[YamlObject(Naming = .SnakeCase)]
+	class RunStep : Step
+	{
+		public String command ~ delete _;
+	}
+
+	[YamlObject]
+	class Pipeline
+	{
+		public List<Step> steps ~ DeleteContainerAndItems!(_);
+	}
+
+	[Test]
+	public static void Polymorphism()
+	{
+		// A key names the class, anywhere in the mapping
+		let drawing = scope Drawing();
+		Test.Assert(YamlSerializer.Read("shapes:\n- kind: Circle\n  r: 2\n- {side: 3, kind: box, label: b}\nmain: {kind: Circle, r: 1}\n", drawing) case .Ok);
+		Test.Assert(drawing.shapes.Count == 2 && (drawing.shapes[0] as Circle).r == 2 && (drawing.shapes[1] as Square).side == 3 && drawing.shapes[1].label == "b");
+		Test.Assert(YamlSerializer.Read("main: {kind: box, side: 5}\n", drawing) case .Ok && (drawing.main as Square).side == 5);
+		let output = scope String();
+		Test.Assert(YamlSerializer.Write(drawing, output) case .Ok);
+		Test.Assert(output.Contains("main:\n  kind: box\n  label: null\n  side: 5.0\n") && output.Contains("- kind: Circle\n"));
+		let again = scope Drawing();
+		Test.Assert(YamlSerializer.Read(output, again) case .Ok && (again.shapes[0] as Circle).r == 2 && (again.main as Square).side == 5);
+		Test.Assert(YamlSerializer.Read("shapes: [{kind: hex}]\n", again) case .Err(let unknown) && unknown.mKind == .InvalidValue && unknown.mPath == "/shapes/0/kind");
+		Test.Assert(YamlSerializer.Read("main: {r: 1}\n", again) case .Err(let missing) && missing.mKind == .MissingValue && missing.mPath == "/main");
+		let circle = scope Circle();
+		Test.Assert(YamlSerializer.Read("kind: box\nr: 1\n", circle) case .Err(let wrong) && wrong.mKind == .InvalidValue && wrong.mPath == "/kind");
+
+		// Or the mapping's tag; no tag reads the base class
+		let pipeline = scope Pipeline();
+		Test.Assert(YamlSerializer.Read("steps:\n- !run_step {name: build, command: make}\n- name: plain\n", pipeline) case .Ok);
+		Test.Assert((pipeline.steps[0] as RunStep).command == "make" && pipeline.steps[1].GetType() == typeof(Step) && pipeline.steps[1].name == "plain");
+		output.Clear();
+		Test.Assert(YamlSerializer.Write(pipeline, output) case .Ok);
+		Test.Assert(output == "steps:\n- !run_step\n  name: build\n  command: make\n- !step\n  name: plain\n");
+		let read = scope Pipeline();
+		Test.Assert(YamlSerializer.Read(output, read) case .Ok && read.steps[0] is RunStep && read.steps[1].GetType() == typeof(Step));
+		Test.Assert(YamlSerializer.Read("steps: [!other {name: x}]\n", read) case .Err(let tag) && tag.mKind == .InvalidValue && tag.mPath == "/steps/0");
+	}
+
 	[Test]
 	public static void ReadAll()
 	{

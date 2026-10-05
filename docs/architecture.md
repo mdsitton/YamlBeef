@@ -264,8 +264,8 @@ Checked as each key arrives (a scalar or an alias; a collection key is unique by
 open mapping's key set: a scan for up to 16 keys, then a hash index. Keys are compared as values
 (`YamlKeyValue`: the resolved type and canonical bits, the text for strings, the tag and text for
 unresolved tags), so `1` and `0x1`, `a` and `"a"`, `~` and an empty key collide (§3.2.1.3). Error (the
-default) reports the second key; LastWins and FirstWins remove an entry with FormatCore's `RemoveSubtree`;
-KeepAll checks nothing. The check happens while the key's event is current, so a stream can still locate
+default) reports the second key; LastWins and FirstWins remove an entry with FormatCore's `RemoveSubtree`
+(and the document's end runs `ReviveAliases` when one was: see Mutation); KeepAll checks nothing. The check happens while the key's event is current, so a stream can still locate
 it.
 
 ### Building fast
@@ -330,6 +330,12 @@ Scalar styles (`Choose`):
 A requested style falls back when it cannot hold the value. Block scalars write their chomping from
 the value's final line breaks, an indentation indicator only when the first line starts with a space,
 and folded text with one blank line per line break between lines that fold.
+
+`YamlWriteOptions.Width` (0, never, by default) breaks a line that is too long after the scalar is
+written (`Fold`, on the output's tail, so the default costs one comparison): greedily, at single spaces
+between other characters, which plain, quoted and folded scalars read back as the space. Keys and flow
+collections are never broken; nor is a plain line before an indicator character, which some readers
+would take for one. Continuation lines go where a block scalar's content would (`ContentIndent`).
 
 `YamlDocument.Write(output, options)` walks the tree (no recursion) through the writer, normalized:
 
@@ -409,7 +415,11 @@ Structure:
 - `YamlDocument.CreateRoot`.
 
 New nodes are empty (null) until set. Removed nodes stay in the table, marked; handles carry the
-document's generation, so a read or Clear invalidates them. Comments (PreserveStyle only):
+document's generation, so a read or Clear invalidates them. A removal that takes an anchored node
+(an edit, or a duplicate key's dropped entry) runs `ReviveAliases`: a preorder walk in which the first
+alias to a removed node becomes a copy of it (the alias node's ID kept, its anchor carried, aliases
+inside the copy retargeted) and later aliases refer to the copy, so the output reads back with the same
+data. Comments (PreserveStyle only):
 `TryGetCommentBefore`/`SetCommentBefore` for the own-line comments above an entry, and
 `TryGetComment`/`SetComment` for the comment at the end of the line where it ends.
 
@@ -447,6 +457,15 @@ Values:
 - **Aliases are copied** (plan §9 Q6), since FormatCore's ownership has one owner per object.
   `YamlBind.Resolve` charges each copy's nodes to the document's alias budget (MaxAliasExpansion,
   counted per typed read) and reports an alias inside its own target as CyclicAlias.
+- **Polymorphism**, JsonBeef's model: a class with a `Discriminator` (or a base with one) is
+  `IsPolymorphic` for the planner, so a field of it may be abstract. Its read looks up the name
+  (`YamlBind.TypeNameOf`: the discriminator key's value through merges and aliases, or with `"!"` the
+  mapping's local tag) and an `if` chain over the visible concrete `[YamlObject]` subclasses
+  (`SubTypes`, through FormatCore's `Registry` in the mixin stage) creates the class it names; no name
+  reads the base when it is concrete. A tree has the whole mapping, so the key may be anywhere. Each
+  class's own read checks the name it is given (`CheckTypeName`, `CheckTag`); writing puts the key first,
+  or the tag on the mapping. Tags are YAML's own way to name a type (`!circle {r: 2}`, as SnakeYAML and
+  PyYAML do with their global tags), so both are offered.
 
 `YamlSerializer` is the API: `Read` (text, node, struct or class), `ReadAll` (every document of a stream
 into a list: the benchmark's Deployments), `ReadFile`, `Write`, `WriteFile`.
@@ -454,7 +473,8 @@ into a list: the benchmark's Deployments), `ReadFile`, `Write`, `WriteFile`.
 The build-time checks are FormatCore's codegen fixtures in `tests/codegen` (`test-codegen.sh`,
 vendored): positive controls, the converter registered beside a second project (`Other`), and the
 errors (unsupported, duplicate and colliding names, bad dictionary keys, two converters, abstract
-fields, Nullable of a class, control characters).
+fields, Nullable of a class, control characters; polymorphism with no subclass, two subclasses of one
+name, a field named like the discriminator), and polymorphism beside `Other`.
 
 ## 7. Extras
 

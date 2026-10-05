@@ -7,9 +7,9 @@ namespace YamlTester;
 /// `-mutate SEED FILE`: PreserveStyle's edits checked. FILE is read with PreserveStyle (duplicate keys
 /// kept), a few edits chosen by SEED are made (scalars set, entries added, inserted and removed, kinds
 /// changed, keys renamed), the documents are written and the output read back: it must hold what the
-/// edited documents hold (structure, scalar content, type and tag; the styles are the writer's). Files
-/// with anchors are left as they are (an edit could remove an anchor an alias needs). Prints `ok` or what
-/// differs (exit 1), and the output.
+/// edited documents hold (structure, scalar content, type and tag; the styles are the writer's). Aliases
+/// to a removed anchor become copies (YamlDocument.ReviveAliases); merge keys are read as ordinary keys
+/// (an edit could make a merge's value a scalar). Prints `ok` or what differs (exit 1), and the output.
 static class MutateTest
 {
 	static uint64 sState;
@@ -37,6 +37,7 @@ static class MutateTest
 		YamlReadConfig config = .();
 		config.PreserveStyle = true;
 		config.DuplicateKeys = .KeepAll;
+		config.MergeKeys = false;
 		let stream = scope YamlStream();
 		if (stream.Read(text, config) case .Err(let error))
 			return Program.PrintError(error);
@@ -45,11 +46,6 @@ static class MutateTest
 			Collect(document.Root, nodes);
 		for (let node in nodes)
 		{
-			if (!node.Anchor.IsEmpty || node.IsAlias)
-			{
-				Console.WriteLine("ok (anchors: not edited)");
-				return 0;
-			}
 			// (Keeping a `!!set`'s or an `!!omap`'s shape through edits is the caller's part)
 			if (node.Tag == "tag:yaml.org,2002:set" || node.Tag == "tag:yaml.org,2002:omap" || node.Tag == "tag:yaml.org,2002:pairs")
 			{

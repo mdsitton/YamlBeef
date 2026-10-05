@@ -280,6 +280,76 @@ public static class YamlBind
 		return .Ok;
 	}
 
+	// Polymorphism
+
+	/// @brief The type name a mapping gives for `discriminator`: the value of that key (a scalar, through
+	/// merges and aliases), or for `"!"` its local tag without the `!`; empty when there is none.
+	/// @param node The node (a mapping, through an alias).
+	/// @param discriminator The key, or `"!"`.
+	/// @return The name, or a TypeMismatch error (not a mapping, or the key's value not a scalar).
+	public static Result<StringView, YamlParseError> TypeNameOf(YamlNode node, StringView discriminator)
+	{
+		let mapping = Try!(Mapping(node));
+		if (discriminator == "!")
+		{
+			StringView tag = mapping.Tag;
+			return tag.Length > 1 && tag[0] == '!' && tag[1] != '!' ? tag.Substring(1) : default;
+		}
+		let value = mapping[discriminator];
+		if (!value.IsValid)
+			return default;
+		let scalar = Try!(Resolve(value));
+		if (KindOf(scalar) != .Scalar)
+			return .Err(AtMember(Mismatch(scalar, "a type name"), discriminator));
+		return scalar.Value;
+	}
+
+	/// @brief The error for a mapping that names no type a field can hold: MissingValue when it names
+	/// none (and the base class is abstract), else InvalidValue.
+	/// @param node The mapping.
+	/// @param discriminator The key, or `"!"`.
+	/// @param typeName The name given (empty: none).
+	/// @param expected The names the field takes (as written: `!circle` for tags).
+	/// @return The error.
+	public static YamlParseError UnknownType(YamlNode node, StringView discriminator, StringView typeName, StringView expected)
+	{
+		bool tag = discriminator == "!";
+		if (typeName.IsEmpty)
+		{
+			if (tag)
+				return At(node, .MissingValue, scope $"The mapping has no tag to name its type (one of: {expected})");
+			return At(node, .MissingValue, scope $"The mapping has no `{discriminator}` key to name its type (one of: {expected})");
+		}
+		if (tag)
+			return At(node, .InvalidValue, scope $"Unknown tag `!{typeName}` (expected one of: {expected})");
+		return AtMember(At(node[discriminator], .InvalidValue, scope $"Unknown `{discriminator}`: `{typeName}` (expected one of: {expected})"), discriminator);
+	}
+
+	/// @brief Reading a class's own keys: its discriminator key's value must be its type name.
+	/// @param value The key's value.
+	/// @param discriminator The key.
+	/// @param expected The class's type name.
+	/// @return .Ok, or an InvalidValue error.
+	public static Result<void, YamlParseError> CheckTypeName(YamlNode value, StringView discriminator, StringView expected)
+	{
+		let scalar = Try!(Scalar(value, "a type name"));
+		if (scalar.Value != expected)
+			return .Err(At(scalar, .InvalidValue, scope $"`{discriminator}` is `{scalar.Value}`, but the mapping is read as `{expected}`"));
+		return .Ok;
+	}
+
+	/// @brief Reading a class named by tags: a local tag on the mapping must be its own.
+	/// @param mapping The mapping.
+	/// @param expected The class's type name.
+	/// @return .Ok, or an InvalidValue error.
+	public static Result<void, YamlParseError> CheckTag(YamlNode mapping, StringView expected)
+	{
+		let name = Try!(TypeNameOf(mapping, "!"));
+		if (!name.IsEmpty && name != expected)
+			return .Err(At(mapping, .InvalidValue, scope $"The tag is `!{name}`, but the mapping is read as `!{expected}`"));
+		return .Ok;
+	}
+
 	/// @brief An integer key of a Dictionary (its text read as the schema reads integers).
 	public static Result<int64, YamlParseError> ParseKeyInteger(YamlNode key, StringView text, int64 min, int64 max)
 	{

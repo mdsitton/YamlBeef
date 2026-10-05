@@ -237,6 +237,9 @@ internal class YamlComposer
 	public bool mRecordPositions;
 	/// YamlReadConfig.CollectErrors: errors are kept and the read goes on.
 	public bool mCollect;
+	/// A duplicate key's entry was dropped (LastWins, FirstWins): aliases to its nodes are revived at
+	/// the end (YamlDocument.ReviveAliases).
+	public bool mDropped;
 
 	public this()
 	{
@@ -252,6 +255,7 @@ internal class YamlComposer
 		mAnchors.Clear();
 		mOpen.Clear();
 		mOpenMappings = 0;
+		mDropped = false;
 	}
 
 	/// A mapping opens: its key set.
@@ -584,6 +588,8 @@ public class YamlDocument
 			{
 			case .DocumentEnd:
 				mExplicitEnd = reader.IsExplicit;
+				if (mBuild.mDropped)
+					ReviveAliases();
 				if (mSpans != null)
 				{
 					// Where the next document's part of the source starts: after `...`, or at the end
@@ -761,6 +767,7 @@ public class YamlDocument
 			if (earlierValue != 0)
 				YamlTree.RemoveSubtree(mNodes.Ptr, earlierValue);
 			keys.mKeys[index].node = id;
+			mBuild.mDropped = true;
 		case .FirstWins:
 			keys.mDropKey = id;
 		case .KeepAll:
@@ -781,6 +788,7 @@ public class YamlDocument
 			YamlTree.RemoveSubtree(mNodes.Ptr, id);
 			keys.mDropKey = 0;
 			keys.mDropValue = 0;
+			mBuild.mDropped = true;
 		}
 	}
 

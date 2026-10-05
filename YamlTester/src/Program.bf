@@ -23,6 +23,7 @@ namespace YamlTester;
 /// -lenient (YamlReadConfig.Lenient), -no-merge (YamlReadConfig.MergeKeys off),
 /// -emit (the reader's events through YamlWriter, styles kept), -emit -canonical (the documents written
 /// normalized), -emit -preserve (the documents read with PreserveStyle and written back: the input),
+/// -width N (YamlWriteOptions.Width for -emit and -emit -canonical),
 /// -collect (YamlReadConfig.CollectErrors: every error to stderr, the first first, the read going on; the
 /// events must stay balanced, exit 5 if they do not), -positions (YamlReadConfig.Positions).
 /// Usage errors exit 2.
@@ -46,6 +47,7 @@ class Program
 		int streamBuffer = 0;
 		bool warnings = false;
 		bool canonical = false;
+		YamlWriteOptions writeOptions = .();
 		Mode mode = .Events;
 		String path = null;
 		for (int i = 0; i < args.Count; i++)
@@ -86,7 +88,7 @@ class Program
 			case "-positions":
 				config.Positions = true;
 				continue;
-			case "-stream", "-max-depth", "-max-alias-expansion":
+			case "-stream", "-max-depth", "-max-alias-expansion", "-width":
 				int value = -2;
 				if (i + 1 < args.Count && (int.Parse(args[i + 1]) case .Ok(let parsed)))
 					value = parsed;
@@ -95,6 +97,8 @@ class Program
 				i++;
 				if (arg == "-stream")
 					streamBuffer = Math.Max(value, 1);
+				else if (arg == "-width")
+					writeOptions.Width = value;
 				else if (arg == "-max-depth")
 					config.MaxDepth = value;
 				else
@@ -175,7 +179,7 @@ class Program
 				reader.Reset(stream, config);
 			else
 				reader.Reset(text, config);
-			status = Emit(reader, output);
+			status = Emit(reader, output, writeOptions);
 		case .DocumentEvents, .Json, .Emit:
 			let documents = scope YamlStream();
 			let result = stream != null ? documents.Read(stream, config) : documents.Read(text, config);
@@ -198,7 +202,8 @@ class Program
 				YamlTestEvents.AppendStream(documents, output);
 			else if (mode == .Emit)
 			{
-				if (documents.Write(output) case .Err(let writeError))
+				let written = config.PreserveStyle ? documents.Write(output) : documents.Write(output, writeOptions);
+				if (written case .Err(let writeError))
 				{
 					output.Clear();
 					status = PrintError(writeError);
@@ -277,9 +282,9 @@ class Program
 
 	/// The reader's events through YamlWriter, each in the style it was read in (scalar styles, flow or
 	/// block, `---` and `...`), into `output`; on an error nothing is printed and the error goes to stderr.
-	static int Emit(YamlReader reader, String output)
+	static int Emit(YamlReader reader, String output, YamlWriteOptions options)
 	{
-		let writer = scope YamlWriter(output);
+		let writer = scope YamlWriter(output, options);
 		while (true)
 		{
 			switch (reader.Next())

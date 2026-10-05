@@ -169,6 +169,41 @@ static class YamlWriterTests
 	}
 
 	[Test]
+	public static void Width()
+	{
+		YamlWriteOptions options = .();
+		options.Width = 20;
+		// Plain, quoted and folded scalars break at single spaces; a plain line does not start with an
+		// indicator; keys, flow collections and literal blocks stay as they are
+		CheckDocument("text: one two three four five six\n", "text: one two three\n  four five six\n", options);
+		CheckDocument("- a b c d e f g h i j k l m n o p\n- 'q r s t u v w x y z: a b c d e'\n- \"one\\ttwo three four five six\"\n",
+			"- a b c d e f g h i\n  j k l m n o p\n- 'q r s t u v w x y\n  z: a b c d e'\n- \"one\\ttwo three\n  four five six\"\n", options);
+		CheckDocument("a: b - c - d - e - f - g\n", "a: b - c - d - e -\n  f - g\n", options);
+		CheckDocument("long key with many words here: x\n", "long key with many words here: x\n", options);
+		CheckDocument("averyveryverylongwordwithoutspaces and more\n", "averyveryverylongwordwithoutspaces\n  and more\n", options);
+		CheckDocument("t: a b c d e f g h i j k l m n o p\nl: |\n  aaa bbb ccc ddd eee fff ggg\n",
+			"t: a b c d e f g h i\n  j k l m n o p\nl: |\n  aaa bbb ccc ddd eee fff ggg\n", options);
+
+		let output = scope String();
+		let writer = scope YamlWriter(output, options);
+		writer.StartDocument();
+		writer.StartMapping();
+		writer.Scalar("f");
+		writer.Scalar("aaa bbb ccc ddd eee fff ggg\n  kept as it is is it\nhhh iii\n", .Folded);
+		writer.Scalar("flow");
+		writer.StartSequence(.Flow);
+		writer.Scalar("a b c d e f g h i j k l");
+		writer.EndSequence();
+		writer.EndMapping();
+		writer.EndDocument();
+		Test.Assert(writer.Finish() case .Ok);
+		Test.Assert(output == "f: >\n  aaa bbb ccc ddd\n  eee fff ggg\n    kept as it is is it\n  hhh iii\nflow: [a b c d e f g h i j k l]\n");
+		let document = scope YamlDocument();
+		Test.Assert(document.Read(output) case .Ok);
+		Test.Assert(document.Root["f"].Value == "aaa bbb ccc ddd eee fff ggg\n  kept as it is is it\nhhh iii\n");
+	}
+
+	[Test]
 	public static void Flow()
 	{
 		let output = scope String();

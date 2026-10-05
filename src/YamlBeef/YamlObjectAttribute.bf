@@ -11,7 +11,8 @@ public typealias YamlNaming = FormatCore.Mapping.NamingPolicy;
 /// FormatCore's mapping framework: each public field is a mapping key (its name through Naming, or
 /// [YamlName]). Supported fields: bool, integers, float, double, String, enums, other [YamlObject]
 /// types, `T?` of value types, `List<T>` and `Dictionary<K, V>` (String, integer or enum keys) of
-/// these, and types with a [YamlConverter].
+/// these, and types with a [YamlConverter]. A class hierarchy with a Discriminator is read
+/// polymorphically.
 [AttributeUsage(.Class | .Struct)]
 public struct YamlObjectAttribute : Attribute, IComptimeTypeApply
 {
@@ -22,6 +23,14 @@ public struct YamlObjectAttribute : Attribute, IComptimeTypeApply
 	/// @brief Writing: leave out fields that are null (null Strings, objects, lists, `T?` without a
 	/// value) instead of writing `null`.
 	public bool OmitNulls;
+	/// @brief On a base class: what names each mapping's type, so that a field of the class reads the
+	/// subclass it names (the [YamlObject] subclasses the user's project can see, each named by its
+	/// TypeName). A key (`Discriminator = "kind"`: `{kind: circle, r: 2}`, written first), or `"!"` for
+	/// the mapping's local tag (`!circle {r: 2}`). Subclasses inherit it; a mapping that names no type
+	/// reads the base class itself, unless it is abstract.
+	public String Discriminator;
+	/// @brief This class's name for its base's Discriminator. Unset, the class's name through Naming.
+	public String TypeName;
 
 	[Comptime]
 	public void ApplyToType(Type type)

@@ -119,6 +119,19 @@ static class YamlDocumentTests
 		config.DuplicateKeys = .KeepAll;
 		Test.Assert(document.Read("a: 1\na: 2\n", config) case .Ok);
 		Test.Assert(document.Root.Count == 2 && document.Root["a"].GetInt64() == 1);
+
+		// An alias to a dropped entry's node: the first becomes a copy with the anchor, later ones
+		// refer to it, before and after the drop
+		config.DuplicateKeys = .LastWins;
+		Test.Assert(document.Read("a: &x {k: [1, *x]}\nb: *x\na: 2\nc: *x\n", config) case .Ok);
+		let output = scope String();
+		Test.Assert(document.Write(output) case .Ok);
+		Test.Assert(output == "b: &x\n  k:\n  - 1\n  - *x\na: 2\nc: *x\n");
+		Test.Assert(document.Root["c"].Resolved == document.Root["b"] && document.Root["b"]["k"][1].Resolved == document.Root["b"]);
+		config.DuplicateKeys = .FirstWins;
+		Test.Assert(document.Read("a: 1\na: &y [2]\nb: *y\n", config) case .Ok);
+		Test.Assert(document.Write(output..Clear()) case .Ok);
+		Test.Assert(output == "a: 1\nb: &y\n- 2\n");
 	}
 
 	[Test]

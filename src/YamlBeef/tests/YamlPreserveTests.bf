@@ -82,6 +82,9 @@ static class YamlPreserveTests
 		Check("- a: 1\n  b: 2\n", scope (root) => { root[0].RemoveKey("a"); }, "- b: 2\n");
 		Check("a:\n  x: 1\nb: 2\n", scope (root) => { root["a"].RemoveKey("x"); }, "a: {}\nb: 2\n");
 		Check("- a\n- b\n- c\n", scope (root) => { root[1].Remove(); root.Add().SetString("d"); }, "- a\n- c\n- d\n");
+		// Aliases to a removed anchor: the first becomes a copy carrying it
+		Check("base: &b {x: 1}  # b\nuse: *b # u\nagain: *b\n", scope (root) => { root.RemoveKey("base"); }, "use: &b {x: 1} # u\nagain: *b\n");
+		Check("a:\n  s: &s text\nb: [*s, *s]\n", scope (root) => { root["a"].SetInt(1); }, "a: 1\nb: [&s text, *s]\n");
 	}
 
 	[Test]

@@ -3,6 +3,7 @@ using System.Collections;
 using System.Reflection;
 using FormatCore.Mapping;
 using internal FormatCore;
+using internal FormatCore.Mapping;
 
 namespace YamlBeef;
 
@@ -22,7 +23,7 @@ public struct YamlMapping : IMappingFormat
 	public static bool IsObject(Type type) => IsObjectLevel(type) || (!type.IsInterface && type.ImplementsInterface(typeof(IYamlSerializable)));
 
 	[Comptime]
-	public static bool IsPolymorphic(Type type) => false;
+	public static bool IsPolymorphic(Type type) => YamlSerializerCodeGen.DiscriminatorOf(type) != null;
 
 	[Comptime]
 	public static void ReadLevel(Type level, ref LevelOptions options)
@@ -145,6 +146,114 @@ public static class YamlSerializerCodeGen
 		return new String(e.mCode);
 	}
 
+	// Polymorphism
+
+	/// The Discriminator of a class (its own or the nearest base's), or null.
+	[Comptime]
+	public static String DiscriminatorOf(Type type)
+	{
+		for (Type level = type; level != null && !level.IsValueType; level = level.BaseType)
+		{
+			if (level.GetCustomAttribute<YamlObjectAttribute>() case .Ok(let attribute) && attribute.Discriminator != null)
+				return attribute.Discriminator;
+		}
+		return null;
+	}
+
+	/// A [YamlObject] class's name for the discriminator: its TypeName, or its name through its Naming.
+	[Comptime]
+	static void TypeNameOf(Type type, String name)
+	{
+		if (type.GetCustomAttribute<YamlObjectAttribute>() case .Ok(let attribute))
+		{
+			if (attribute.TypeName != null)
+				name.Append(attribute.TypeName);
+			else
+				Naming.Apply(type.GetName(.. scope .()), attribute.Naming, name);
+		}
+		else
+			name.Append(type.GetName(.. scope .()));
+	}
+
+	/// The classes a field of class `type` can hold: `type` unless abstract, and every concrete
+	/// [YamlObject] class deriving from it that the user's project can see (the mixin stage only).
+	[Comptime]
+	static void SubTypes(Type type, List<Type> types)
+	{
+		if (!type.IsAbstract && type.HasCustomAttribute<YamlObjectAttribute>())
+			types.Add(type);
+		for (let declaration in Type.TypeDeclarations)
+		{
+			if (!Registry.IsVisible(declaration) || !declaration.HasCustomAttribute<YamlObjectAttribute>())
+				continue;
+			let candidate = declaration.ResolvedType;
+			if (candidate == null || candidate == type || candidate.IsValueType || candidate.IsInterface || candidate.IsAbstract || candidate.IsGenericParam)
+				continue;
+			if (candidate.IsSubtypeOf(type))
+				types.Add(candidate);
+		}
+	}
+
+	/// Reads the mapping `node` (resolved) as the class its discriminator names, handed to `assign`.
+	[Comptime]
+	static void EmitDispatch(CodeWriter e, StringView indent, ValueSpec spec, StringView node, StringView assign)
+	{
+		let code = e.mCode;
+		let baseType = spec.mType;
+		let baseName = baseType.GetFullName(.. scope .());
+		let discriminator = DiscriminatorOf(baseType);
+		bool tags = discriminator == "!";
+		let types = scope List<Type>();
+		SubTypes(baseType, types);
+		if (types.IsEmpty)
+			MappingError.Fail(YamlMapping.Prefix, e.mOwner, e.mField, scope $"found no concrete [YamlObject] class for {baseName}: mark its subclasses [YamlObject]");
+		let names = scope List<String>();
+		defer { ClearAndDeleteItems!(names); }
+		for (let type in types)
+		{
+			let name = TypeNameOf(type, .. new .());
+			for (let other in names)
+			{
+				if (other == name)
+					MappingError.Fail(YamlMapping.Prefix, e.mOwner, e.mField, scope $"two classes {baseName} can hold have the type name \"{name}\"; give one another TypeName");
+			}
+			names.Add(name);
+		}
+		// The names for messages, sorted (the order the declarations come in can vary)
+		let sorted = scope List<StringView>();
+		for (let name in names)
+			sorted.Add(name);
+		sorted.Sort(scope (a, b) => a.CompareTo(b));
+		let expected = scope String();
+		for (let name in sorted)
+		{
+			if (!expected.IsEmpty)
+				expected.Append(", ");
+			if (tags)
+				expected.Append('!');
+			expected.Append(name);
+		}
+		let typeName = e.Local("tn", .. scope .());
+		EmitResult(e, indent, scope $"YamlBeef.YamlBind.TypeNameOf({node}, {Literal.Append(.. scope .(), discriminator)})", "System.StringView", typeName);
+		for (int i < types.Count)
+		{
+			// No name: the base class itself, when it can be created
+			let test = types[i] == baseType ? scope $"{typeName}.IsEmpty || {typeName} == {Literal.Append(.. scope .(), names[i])}" : scope $"{typeName} == {Literal.Append(.. scope .(), names[i])}";
+			code.AppendF("{}{}if ({})\n{}{{\n", indent, i > 0 ? "else " : "", test, indent);
+			let inner = scope $"{indent}\t";
+			let local = e.Local("po", .. scope .());
+			let error = e.Local("er", .. scope .());
+			code.AppendF("{}let {} = {};\n", inner, local, Ownership.NewExpr(.. scope .(), types[i].GetFullName(.. scope .())));
+			e.Assign(inner, assign, local);
+			code.AppendF("{}if ({}.YamlRead({}, _alloc) case .Err(let {}))\n", inner, local, node, error);
+			e.Return(scope $"{inner}\t", error);
+			code.AppendF("{}}}\n", indent);
+		}
+		let wrapped = scope String();
+		e.Wrap(scope $"YamlBeef.YamlBind.UnknownType({node}, {Literal.Append(.. scope .(), discriminator)}, {typeName}, {Literal.Append(.. scope .(), expected)})", wrapped);
+		code.AppendF("{}else\n{}\treturn .Err({});\n", indent, indent, wrapped);
+	}
+
 	// Reading
 
 	/// One pass over the mapping's entries, each key switched to its field.
@@ -153,6 +262,15 @@ public static class YamlSerializerCodeGen
 	{
 		let code = e.mCode;
 		code.Append("\tYamlBeef.YamlNode _map = default;\n\tswitch (YamlBeef.YamlBind.Mapping(_node))\n\t{\n\tcase .Ok(let _m): _map = _m;\n\tcase .Err(let _me): return .Err(_me);\n\t}\n");
+		// A class named by a discriminator: its key's value, or the mapping's tag, must name it
+		let discriminator = plan.mType.IsValueType ? null : DiscriminatorOf(plan.mType);
+		let ownName = scope String();
+		if (discriminator != null)
+		{
+			TypeNameOf(plan.mType, ownName);
+			if (discriminator == "!")
+				code.AppendF("\tif (YamlBeef.YamlBind.CheckTag(_map, {}) case .Err(let _te))\n\t\treturn .Err(_te);\n", Literal.Append(.. scope .(), ownName));
+		}
 		for (int i < plan.mMembers.Count)
 		{
 			if (plan.mMembers[i].mRequired)
@@ -170,6 +288,16 @@ public static class YamlSerializerCodeGen
 			for (let alias in plan.mMembers[i].mAliases)
 				names.Add((new String(alias), i));
 		}
+		bool discriminatorKey = discriminator != null && discriminator != "!";
+		if (discriminatorKey)
+		{
+			for (let name in names)
+			{
+				if (name.name == discriminator)
+					MappingError.Fail(YamlMapping.Prefix, plan.mOwnerName, plan.mMembers[name.member].mField.Name, scope $"the key `{discriminator}` is the Discriminator, which names the mapping's type");
+			}
+			names.Add((new String(discriminator), -2));
+		}
 		names.Sort(scope (a, b) => a.name.Length <=> b.name.Length);
 		code.Append("\t\tint _field = -1;\n\t\tswitch (_key.Length)\n\t\t{\n");
 		for (int i = 0; i < names.Count;)
@@ -185,6 +313,11 @@ public static class YamlSerializerCodeGen
 			code.Append("\n");
 		}
 		code.Append("\t\tdefault:\n\t\t}\n\t\tswitch (_field)\n\t\t{\n");
+		if (discriminatorKey)
+		{
+			let key = Literal.Append(.. scope .(), discriminator);
+			code.AppendF("\t\tcase -2:\n\t\t\tif (YamlBeef.YamlBind.CheckTypeName(_value, {}, {}) case .Err(let _te))\n\t\t\t\treturn .Err(YamlBeef.YamlBind.AtMember(_te, {}));\n", key, Literal.Append(.. scope .(), ownName), key);
+		}
 		for (int i < plan.mMembers.Count)
 		{
 			let member = plan.mMembers[i];
@@ -338,7 +471,19 @@ public static class YamlSerializerCodeGen
 		e.Assign(scope $"{indent}\t", assign, "null");
 		code.AppendF("{}}}\n{}else\n{}{{\n", indent, indent, indent);
 		let inner = scope $"{indent}\t";
-		if (!existing.IsEmpty)
+		if (spec.mPolymorphic)
+		{
+			// The class the mapping names: a new object (an existing one may be of another class)
+			let mapping = e.Local("mp", .. scope .());
+			EmitResult(e, inner, scope $"YamlBeef.YamlBind.Mapping({node})", "YamlBeef.YamlNode", mapping);
+			if (!existing.IsEmpty)
+			{
+				Ownership.EmitDeleteOwned(code, inner, spec, existing);
+				e.Assign(inner, assign, "null");
+			}
+			EmitDispatch(e, inner, spec, mapping, assign);
+		}
+		else if (!existing.IsEmpty)
 		{
 			code.AppendF("{0}if ({1} == null)\n{0}\t{1} = {2};\n{0}if ({1}.YamlRead({3}, _alloc) case .Err(let {4}))\n", inner, existing, Ownership.NewExpr(.. scope .(), typeName), node, error);
 			e.Return(scope $"{inner}\t", error);
@@ -476,7 +621,17 @@ public static class YamlSerializerCodeGen
 	static void EmitWrite(CodeWriter e, TypePlan plan, YamlObjectAttribute options)
 	{
 		let code = e.mCode;
-		code.Append("\t_writer.StartMapping();\n");
+		// A class named by a discriminator: the tag, or the key first
+		let discriminator = plan.mType.IsValueType ? null : DiscriminatorOf(plan.mType);
+		let ownName = scope String();
+		if (discriminator != null)
+			TypeNameOf(plan.mType, ownName);
+		if (discriminator == "!")
+			code.AppendF("\t_writer.StartMapping(.Block, default, {});\n", Literal.Append(.. scope .(), scope $"!{ownName}"));
+		else
+			code.Append("\t_writer.StartMapping();\n");
+		if (discriminator != null && discriminator != "!")
+			code.AppendF("\t_writer.Scalar({}, .Auto);\n\t_writer.Scalar({}, .Auto);\n", Literal.Append(.. scope .(), discriminator), Literal.Append(.. scope .(), ownName));
 		for (let member in plan.mMembers)
 		{
 			let name = Literal.Append(.. scope .(), member.mName);
