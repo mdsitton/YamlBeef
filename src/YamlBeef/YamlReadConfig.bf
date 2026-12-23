@@ -42,8 +42,10 @@ public struct YamlReadConfig
 	/// an InvalidValue error. Off: `<<` is an ordinary key.
 	public bool MergeKeys = true;
 	/// @brief Documents and conversions that copy aliased nodes (JSON output): the most nodes they may
-	/// produce through aliases. 0 = automatic: 10,000 or 10 times the document's nodes, whichever is
-	/// more; that stops "billion laughs" while leaving ordinary reuse alone. -1 = unlimited.
+	/// produce through aliases; a scalar counts once more for each KiB of its text. Merge keys may go
+	/// through as many entries, those that are overridden included. 0 = automatic: 10,000 or 10 times the
+	/// document's nodes, whichever is more; that stops "billion laughs" while leaving ordinary reuse alone.
+	/// -1 = unlimited.
 	public int MaxAliasExpansion = 0;
 
 	/// @brief Name of the input for error messages, typically its file path. Only viewed: it must
@@ -57,6 +59,12 @@ public struct YamlReadConfig
 	/// `[a]` but not `[[a]]`. 0 = unlimited (the reader is iterative: depth costs a stack record, not
 	/// the call stack).
 	public int MaxDepth = 512;
+	/// @brief Typed reads ([YamlObject], also from a YamlNode): the most objects nested in one another.
+	/// Generated code calls itself for nested objects, so depth costs stack there: about 1 KB per level in
+	/// Debug and 0.7 KB in Release for a type of 38 fields, so the default fits the 1 MB of a Windows
+	/// program. Aliases can nest objects deeper than the document's text does, so this holds whatever
+	/// MaxDepth is. 0 = unlimited.
+	public int MaxTypedDepth = 512;
 	/// @brief Maximum input size in bytes. 0 = unlimited.
 	public int MaxInputBytes = 0;
 	/// @brief Streams: maximum bytes the reader holds for one construct plus its lookahead (a scalar,
@@ -66,6 +74,12 @@ public struct YamlReadConfig
 	public int MaxDocuments = 0;
 	/// @brief Maximum bytes of one scalar's value (after escapes and folding). 0 = unlimited.
 	public int MaxScalarBytes = 0;
+	/// @brief Documents: maximum digits, underscores included, of a hexadecimal, octal or binary integer
+	/// beyond 64 bits whose decimal digits are needed: as a mapping key (keys are compared as values), in
+	/// JSON output and by YamlNode.AppendInteger. The conversion takes time quadratic in the length: half
+	/// a millisecond at the default, 10 seconds for 640,000 digits. A longer key is a
+	/// ResourceLimitExceeded error of the read. 0 = unlimited.
+	public int MaxRadixDigits = 4096;
 	/// @brief Documents: maximum nodes of one document (every scalar, collection and alias). 0 =
 	/// unlimited.
 	public int MaxNodes = 0;

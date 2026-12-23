@@ -36,22 +36,41 @@ extension YamlDocument
 
 	/// Nodes copied through aliases by the current typed read (YamlSerializer), against AliasBudget.
 	int mTypedExpanded;
+	/// Entries its merge keys went through, against AliasBudget too.
+	internal int mTypedMerged;
 
-	/// A typed read starts: nothing copied yet.
+	/// The objects open in the current typed read, one inside the other, and YamlReadConfig.MaxTypedDepth.
+	internal int mTypedDepth;
+	internal int mMaxTypedDepth;
+	/// The error of the typed read that is failing (YamlBind.Keep).
+	internal YamlParseError mTypedError;
+
+	/// A typed read starts: nothing copied yet. (One that a converter starts inside another counts with it.)
 	internal void StartTypedRead()
 	{
+		if (mTypedDepth > 0)
+			return;
 		mTypedExpanded = 0;
+		mTypedMerged = 0;
+	}
+
+	/// What a node counts for when it is copied through an alias: one, and one more for each KiB of a
+	/// scalar's text (a megabyte that a hundred thousand aliases of three bytes refer to).
+	[Inline]
+	int AliasCost(uint32 id)
+	{
+		ref YamlNodeRecord record = ref mNodes[id];
+		return record.mKind == .Scalar ? 1 + (record.mLength >> 10) : 1;
 	}
 
 	/// A typed read copies the subtree at `target` through an alias. @return Whether the alias budget
 	/// still holds.
 	internal bool ChargeAlias(uint32 target)
 	{
-		int count = 0;
-		for (uint32 id = target; id != 0; id = YamlTree.NextPreorder(mNodes.Ptr, target, id, true))
-			count++;
-		mTypedExpanded += count;
-		return mTypedExpanded <= AliasBudget();
+		int budget = AliasBudget();
+		for (uint32 id = target; id != 0 && mTypedExpanded <= budget; id = YamlTree.NextPreorder(mNodes.Ptr, target, id, true))
+			mTypedExpanded += AliasCost(id);
+		return mTypedExpanded <= budget;
 	}
 
 	/// @brief Append the document's data as compact JSON: scalars resolved under the document's schema
@@ -71,6 +90,7 @@ extension YamlDocument
 		}
 		int budget = AliasBudget();
 		int expanded = 0;
+		int merged = 0;
 		let stack = scope GrowList<JsonFrame>();
 		// Merge keys: the effective entries of the open merged mappings
 		let pool = scope List<(uint32 key, uint32 value, bool merged)>();
@@ -79,6 +99,8 @@ extension YamlDocument
 		while (true)
 		{
 			// Write `node` (a value), then continue with the innermost open collection
+			if (output.Length > cMaxJson)
+				return .Err(RoomError(node));
 			if (mNodes[node].mKind == .Alias)
 			{
 				uint32 target = mNodes[node].mTarget;
@@ -90,8 +112,12 @@ extension YamlDocument
 				node = target;
 				aliased = true;
 			}
-			if (aliased && ++expanded > budget)
-				return .Err(JsonError(.ResourceLimitExceeded, scope $"Aliases expand to more than MaxAliasExpansion ({budget}) nodes", node));
+			if (aliased)
+			{
+				expanded += AliasCost(node);
+				if (expanded > budget)
+					return .Err(ExpansionError(budget, node));
+			}
 			ref YamlNodeRecord record = ref mNodes[node];
 			switch (record.mKind)
 			{
@@ -111,7 +137,7 @@ extension YamlDocument
 				{
 					frame.mPoolStart = (int32)pool.Count;
 					frame.mPoolNext = frame.mPoolStart;
-					Try!(MergedEntries(node, pool));
+					Try!(MergedEntries(node, pool, ref merged));
 					frame.mPoolEnd = (int32)pool.Count;
 				}
 				stack.Add(frame);
@@ -142,9 +168,13 @@ extension YamlDocument
 					if (mNodes[key].mKind != .Scalar)
 						return .Err(JsonError(.NotRepresentable, "A collection as a mapping key cannot be written as JSON", entry.key));
 					bool counted = frame.mAliased || entry.merged;
-					if (counted && ++expanded > budget)
-						return .Err(JsonError(.ResourceLimitExceeded, scope $"Aliases expand to more than MaxAliasExpansion ({budget}) nodes", entry.key));
-					AppendJsonString(mNodes[key].Text, output);
+					if (counted || key != entry.key)
+					{
+						expanded += AliasCost(key);
+						if (expanded > budget)
+							return .Err(ExpansionError(budget, entry.key));
+					}
+					Try!(AppendJsonString(key, output));
 					output.Append(':');
 					node = entry.value;
 					aliased = counted;
@@ -167,9 +197,13 @@ extension YamlDocument
 					uint32 key = Follow(child);
 					if (mNodes[key].mKind != .Scalar)
 						return .Err(JsonError(.NotRepresentable, "A collection as a mapping key cannot be written as JSON", child));
-					if (frame.mAliased && ++expanded > budget)
-						return .Err(JsonError(.ResourceLimitExceeded, scope $"Aliases expand to more than MaxAliasExpansion ({budget}) nodes", child));
-					AppendJsonString(mNodes[key].Text, output);
+					if (frame.mAliased || key != child)
+					{
+						expanded += AliasCost(key);
+						if (expanded > budget)
+							return .Err(ExpansionError(budget, child));
+					}
+					Try!(AppendJsonString(key, output));
 					output.Append(':');
 					uint32 value = frame.mNext;
 					frame.mNext = mNodes[value].mNext;
@@ -182,6 +216,11 @@ extension YamlDocument
 			if (node == 0)
 				return .Ok;
 		}
+	}
+
+	YamlParseError ExpansionError(int budget, uint32 node)
+	{
+		return JsonError(.ResourceLimitExceeded, scope $"Aliases expand to more than MaxAliasExpansion ({budget}) nodes (a scalar counts once more for each KiB of its text)", node);
 	}
 
 	YamlParseError JsonError(YamlErrorKind kind, StringView message, uint32 node)
@@ -204,7 +243,11 @@ extension YamlDocument
 			{
 			case .Int64: output.AppendF("{}", (int64)resolution.mBits);
 			case .UInt64: output.AppendF("{}", resolution.mBits);
-			case .Big: AppendBigInt(id, resolution, output);
+			case .Big:
+				if (!TryBigDigits(id, resolution, let digits))
+					return .Err(JsonError(.ResourceLimitExceeded, scope $"An integer has more digits than MaxRadixDigits ({mMaxRadixDigits}) to convert to decimal", id));
+				Try!(CheckRoom(id, digits.Length, output));
+				output.Append(digits);
 			}
 		case .Float:
 			double value = FloatBits.FromBits(resolution.mBits);
@@ -216,7 +259,7 @@ extension YamlDocument
 				ShortestDouble.Append(output, value, FloatLayout.JsonPlain);
 		case .String, .Timestamp, .Binary:
 			// (A timestamp or base64 data as its text)
-			AppendJsonString(mNodes[id].Text, output);
+			Try!(AppendJsonString(id, output));
 		default:
 			let tag = mNodes[id].mTag != 0 ? mNames[mNodes[id].mTag] : "";
 			return .Err(JsonError(.InvalidValue, scope $"The scalar `{mNodes[id].Text}` is not a valid {tag} under the {mSchema} schema", id));
@@ -224,9 +267,28 @@ extension YamlDocument
 		return .Ok;
 	}
 
-	/// A JSON string: `"`, `\` and controls escaped, everything else as is (the text is UTF-8).
-	static void AppendJsonString(StringView text, String output)
+	/// A String holds at most 1 GiB, and stops the program past it (with room for what is not checked: a
+	/// number, punctuation).
+	const int cMaxJson = 0x3FFFFFFF - 4096;
+
+	YamlParseError RoomError(uint32 id) => JsonError(.ResourceLimitExceeded, "The JSON text is longer than a String can be (1 GiB)", id);
+
+	/// Whether `output` can take `length` more bytes.
+	Result<void, YamlParseError> CheckRoom(uint32 id, int length, String output)
 	{
+		if (output.Length + length > cMaxJson)
+			return .Err(RoomError(id));
+		return .Ok;
+	}
+
+	/// The scalar `id` as a JSON string: `"`, `\` and controls escaped, everything else as is (the text is
+	/// UTF-8).
+	Result<void, YamlParseError> AppendJsonString(uint32 id, String output)
+	{
+		StringView text = mNodes[id].Text;
+		// (An escape is up to 6 bytes for one)
+		if (output.Length + text.Length * 6 > (1 << 28))
+			Try!(CheckRoom(id, EscapedLength(text), output));
 		output.Append('"');
 		int runStart = 0;
 		for (int i < text.Length)
@@ -252,5 +314,20 @@ extension YamlDocument
 		}
 		output.Append(text.Ptr + runStart, text.Length - runStart);
 		output.Append('"');
+		return .Ok;
+	}
+
+	/// The bytes of `text` in a JSON string, at most.
+	static int EscapedLength(StringView text)
+	{
+		int length = 2 + text.Length;
+		for (let c in text.RawChars)
+		{
+			if ((uint8)c < 0x20)
+				length += 5;
+			else if (c == '"' || c == '\\')
+				length++;
+		}
+		return length;
 	}
 }

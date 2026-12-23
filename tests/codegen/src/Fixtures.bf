@@ -315,6 +315,42 @@ class Holder
 }
 #endif
 
+// FIXTURE EnumCaseCollision: [YamlObject] Fixtures.Bad.ports: the cases HttpPort and HTTPPort of Fixtures.Port are both named "http-port"
+#if FIXTURE_EnumCaseCollision
+enum Port { HttpPort, HTTPPort }
+
+[YamlObject(Naming = .KebabCase)]
+class Bad
+{
+	public System.Collections.List<Port> ports;
+}
+#endif
+
+// FIXTURE EnumKeyCollision: [YamlObject] Fixtures.Bad.names: the cases HttpPort and HTTPPort of Fixtures.Port are both named "http-port"
+#if FIXTURE_EnumKeyCollision
+enum Port { HttpPort, HTTPPort }
+
+[YamlObject(Naming = .KebabCase)]
+class Bad
+{
+	public System.Collections.Dictionary<Port, String> names;
+}
+#endif
+
+// FIXTURE OkEnumsWithRepeats: OK
+#if FIXTURE_OkEnumsWithRepeats
+// Names apart as declared, and two cases of one value
+[AllowDuplicates]
+enum Port { HttpPort = 80, HTTPPort = 80, Tls = 443 }
+
+[YamlObject]
+struct Good
+{
+	public Port port;
+	public System.Collections.Dictionary<Port, Port> ports;
+}
+#endif
+
 // FIXTURE DiscriminatorCollision: the key `kind` is the Discriminator
 #if FIXTURE_DiscriminatorCollision
 [YamlObject(Discriminator = "kind")]

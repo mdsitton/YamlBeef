@@ -212,8 +212,25 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	/// The `%YAML` version of the current document (0.0: none); set when its DocumentStart is reported.
 	internal int32 mVersionMajor;
 	internal int32 mVersionMinor;
-	/// %TAG handles and prefixes, alternating.
+	/// %TAG handles and prefixes, alternating, and the handles' index (its ID n: the n-th pair, from 1).
 	List<String> mTagHandles ~ DeleteContainerAndItems!(_);
+	OpenIdIndex mTagIndex ~ _.Dispose();
+
+	/// The handles, for their index.
+	struct TagHandles : IKeySource
+	{
+		List<String> mHandles;
+
+		public this(List<String> handles)
+		{
+			mHandles = handles;
+		}
+
+		public StringView KeyOf(uint32 id) => mHandles[((int)id - 1) * 2];
+	}
+
+	/// The longest prefix a %TAG directive may give: every tag that uses it repeats it.
+	const int cMaxTagPrefix = 1024;
 
 	internal List<YamlWarning> mWarnings ~ DeleteContainerAndItems!(_);
 

@@ -179,7 +179,7 @@ public static class YamlBind
 		if (!document.mNodes[mapping.mId].mFlags.HasFlag(.Merge))
 			return YamlMergedEntries(mapping, null);
 		let entries = scope List<(uint32 key, uint32 value, bool merged)>();
-		Try!(document.MergedEntries(mapping.mId, entries));
+		Try!(document.MergedEntries(mapping.mId, entries, ref document.mTypedMerged));
 		let list = new List<YamlEntry>(entries.Count);
 		for (let entry in entries)
 		{
@@ -233,7 +233,7 @@ public static class YamlBind
 		if (scalar.Type != .Int)
 			return .Err(Mismatch(scalar, "an integer"));
 		if (!scalar.TryGetInt64(let value) || value < min || value > max)
-			return .Err(At(scalar, .OutOfRange, scope $"`{scalar.Value}` is outside the range {min} to {max}"));
+			return .Err(At(scalar, .OutOfRange, scope $"`{Shortened(scalar.Value, .. scope .())}` is outside the range {min} to {max}"));
 		return value;
 	}
 
@@ -244,17 +244,41 @@ public static class YamlBind
 		if (scalar.Type != .Int)
 			return .Err(Mismatch(scalar, "an integer"));
 		if (!scalar.TryGetUInt64(let value))
-			return .Err(At(scalar, .OutOfRange, scope $"`{scalar.Value}` is outside the range 0 to 18446744073709551615"));
+			return .Err(At(scalar, .OutOfRange, scope $"`{Shortened(scalar.Value, .. scope .())}` is outside the range 0 to 18446744073709551615"));
 		return value;
 	}
 
-	/// @brief A number: a float (`.inf`, `.nan` too) or an integer.
+	/// @brief A number: a float (`.inf`, `.nan` too) or an integer. A finite number beyond a double is an
+	/// OutOfRange error, not an infinity.
 	public static Result<double, YamlParseError> ReadDouble(YamlNode node)
 	{
 		let scalar = Try!(Scalar(node, "a number"));
 		if (!scalar.TryGetDouble(let value))
 			return .Err(Mismatch(scalar, "a number"));
+		if (value.IsInfinity && !YamlResolver.IsInfinityText(scalar.Value))
+			return .Err(At(scalar, .OutOfRange, scope $"`{Shortened(scalar.Value, .. scope .())}` is outside the range of a double"));
 		return value;
+	}
+
+	/// @brief A number as a float: rounded once, from the text (through a double it would be rounded
+	/// twice). A finite number beyond a float is an OutOfRange error.
+	public static Result<float, YamlParseError> ReadFloat(YamlNode node)
+	{
+		let scalar = Try!(Scalar(node, "a number"));
+		if (!scalar.TryGetFloat(let value))
+			return .Err(Mismatch(scalar, "a number"));
+		if (value.IsInfinity && !YamlResolver.IsInfinityText(scalar.Value))
+			return .Err(At(scalar, .OutOfRange, scope $"`{Shortened(scalar.Value, .. scope .())}` is outside the range of a float"));
+		return value;
+	}
+
+	/// `text` for a message: the start of a long one.
+	static void Shortened(StringView text, String output)
+	{
+		if (text.Length <= 60)
+			output.Append(text);
+		else
+			output..Append(text.Substring(0, 57))..Append("...");
 	}
 
 	/// @brief A timestamp: a `!!timestamp`, or a string in its form (`2001-12-14`, `2001-12-14 21:59:43.10
@@ -458,10 +482,25 @@ public static class YamlBind
 	}
 
 	/// @brief Writes a timestamp plain (`2001-12-14T21:59:43.1-05:00`: a timestamp under YAML 1.1, a
-	/// string a typed read takes back under Core).
+	/// string a typed read takes back under Core). One that is no date (never set: month 0) is an
+	/// InvalidValue error of the writer.
 	public static void WriteTimestamp(YamlWriter writer, YamlTimestamp value)
 	{
-		writer.Scalar(scope String()..Append(value), .Plain);
+		let text = scope String()..Append(value);
+		if (!YamlResolver.TryTimestamp(text, ?))
+			writer.Fail(.InvalidValue, scope $"`{text}` is not a timestamp (one that was never set?)");
+		else
+			writer.Scalar(text, .Plain);
+	}
+
+	/// @brief An enum value that is none of its cases has no name to write: an InvalidValue error of the
+	/// writer (generated code).
+	/// @param writer The writer.
+	/// @param typeName The enum's name.
+	/// @param value The value.
+	public static void InvalidEnum(YamlWriter writer, StringView typeName, int64 value)
+	{
+		writer.Fail(.InvalidValue, scope $"{value} is none of the cases of {typeName}");
 	}
 
 	/// @brief Writes bytes as `!!binary` (base64 on one line), or `null`.

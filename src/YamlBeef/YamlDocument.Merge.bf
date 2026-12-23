@@ -99,6 +99,7 @@ extension YamlDocument
 				problem = name == "omap" ? "`!!omap` needs a sequence of one-pair mappings" : "`!!pairs` needs a sequence of one-pair mappings";
 			else
 			{
+				let keys = scope YamlKeySet();
 				for (uint32 item = record.mFirstChild; item != 0 && problem.IsEmpty; item = mNodes[item].mNext)
 				{
 					uint32 pair = Follow(item);
@@ -106,11 +107,12 @@ extension YamlDocument
 						problem = "Each entry of an `!!omap` or `!!pairs` must be a one-pair mapping";
 					else if (name == "omap")
 					{
-						for (uint32 earlier = record.mFirstChild; earlier != item; earlier = mNodes[earlier].mNext)
-						{
-							if (KeysEqual(mNodes[Follow(earlier)].mFirstChild, mNodes[pair].mFirstChild))
-								problem = "An `!!omap`'s keys must be distinct";
-						}
+						uint32 key = mNodes[pair].mFirstChild;
+						YamlKeyValue value = KeyValue(key);
+						if (keys.IndexOf(value) >= 0)
+							problem = "An `!!omap`'s keys must be distinct";
+						else
+							keys.Add(value, key);
 					}
 				}
 			}
@@ -125,22 +127,27 @@ extension YamlDocument
 		return .Ok;
 	}
 
-	[Inline]
-	bool KeysEqual(uint32 a, uint32 b)
-	{
-		if (a == b)
-			return true;
-		return KeyValue(a).Equals(KeyValue(b));
-	}
-
 	/// The effective entries of `mapping` (which has merge keys) appended to `output`: its own entries
 	/// in order, each `<<` replaced by the entries it merges that no explicit key and no earlier merge
-	/// gave (`merged` set on those).
-	internal Result<void, YamlParseError> MergedEntries(uint32 mapping, List<(uint32 key, uint32 value, bool merged)> output, int depth = 0)
+	/// gave (`merged` set on those). `work` counts the entries looked at, against the alias budget: a
+	/// mapping that merges two that merge two each... has few entries and takes 2^depth steps to find.
+	internal Result<void, YamlParseError> MergedEntries(uint32 mapping, List<(uint32 key, uint32 value, bool merged)> output, ref int work, int depth = 0)
 	{
 		if (depth > 64)
 			return .Err(JsonError(.CyclicAlias, "Merge keys merge a mapping into itself (through aliases)", mapping));
-		int start = output.Count;
+		// The explicit keys: they win wherever they are
+		let keys = scope YamlKeySet();
+		for (uint32 key = mNodes[mapping].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
+		{
+			if (!IsMergeKey(key))
+			{
+				YamlKeyValue value = KeyValue(key);
+				if (keys.IndexOf(value) < 0)
+					keys.Add(value, key);
+			}
+			if (mNodes[key].mNext == 0)
+				break;
+		}
 		for (uint32 key = mNodes[mapping].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
 		{
 			uint32 value = mNodes[key].mNext;
@@ -153,7 +160,7 @@ extension YamlDocument
 			}
 			uint32 source = Follow(value);
 			if (mNodes[source].mKind == .Mapping)
-				Try!(MergeSource(mapping, source, output, start, depth));
+				Try!(MergeSource(source, keys, output, ref work, depth));
 			else if (mNodes[source].mKind == .Sequence)
 			{
 				for (uint32 item = mNodes[source].mFirstChild; item != 0; item = mNodes[item].mNext)
@@ -161,7 +168,7 @@ extension YamlDocument
 					uint32 itemSource = Follow(item);
 					if (mNodes[itemSource].mKind != .Mapping)
 						return .Err(JsonError(.InvalidValue, "A merge key's sequence holds something other than mappings", item));
-					Try!(MergeSource(mapping, itemSource, output, start, depth));
+					Try!(MergeSource(itemSource, keys, output, ref work, depth));
 				}
 			}
 			else
@@ -170,35 +177,38 @@ extension YamlDocument
 		return .Ok;
 	}
 
-	/// The entries of `source` that `mapping` does not have (its explicit keys, the entries merged before).
-	Result<void, YamlParseError> MergeSource(uint32 mapping, uint32 source, List<(uint32 key, uint32 value, bool merged)> output, int start, int depth)
+	/// The entries of `source` whose keys are not among `keys` (the merging mapping's explicit ones, and
+	/// those merged before), which they join.
+	Result<void, YamlParseError> MergeSource(uint32 source, YamlKeySet keys, List<(uint32 key, uint32 value, bool merged)> output, ref int work, int depth)
 	{
-		let entries = scope List<(uint32 key, uint32 value, bool merged)>();
 		if (mNodes[source].mFlags.HasFlag(.Merge))
-			Try!(MergedEntries(source, entries, depth + 1));
-		else
 		{
-			for (uint32 key = mNodes[source].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
-			{
-				if (mNodes[key].mNext == 0)
-					break;
-				entries.Add((key, mNodes[key].mNext, true));
-			}
+			let entries = scope List<(uint32 key, uint32 value, bool merged)>();
+			Try!(MergedEntries(source, entries, ref work, depth + 1));
+			for (let entry in entries)
+				Try!(MergeEntry(entry.key, entry.value, source, keys, output, ref work));
+			return .Ok;
 		}
-		for (let entry in entries)
+		for (uint32 key = mNodes[source].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
 		{
-			bool present = false;
-			for (uint32 key = mNodes[mapping].mFirstChild; key != 0 && !present; key = mNodes[mNodes[key].mNext].mNext)
-			{
-				if (!IsMergeKey(key) && KeysEqual(key, entry.key))
-					present = true;
-				if (mNodes[key].mNext == 0)
-					break;
-			}
-			for (int i = start; i < output.Count && !present; i++)
-				present = KeysEqual(output[i].key, entry.key);
-			if (!present)
-				output.Add((entry.key, entry.value, true));
+			uint32 value = mNodes[key].mNext;
+			if (value == 0)
+				break;
+			Try!(MergeEntry(key, value, source, keys, output, ref work));
+		}
+		return .Ok;
+	}
+
+	Result<void, YamlParseError> MergeEntry(uint32 key, uint32 value, uint32 source, YamlKeySet keys, List<(uint32 key, uint32 value, bool merged)> output, ref int work)
+	{
+		int budget = AliasBudget();
+		if (++work > budget)
+			return .Err(JsonError(.ResourceLimitExceeded, scope $"Merge keys go through more entries than MaxAliasExpansion allows ({budget})", source));
+		YamlKeyValue keyValue = KeyValue(key);
+		if (keys.IndexOf(keyValue) < 0)
+		{
+			keys.Add(keyValue, key);
+			output.Add((key, value, true));
 		}
 		return .Ok;
 	}
@@ -207,7 +217,8 @@ extension YamlDocument
 	internal uint32 FindMerged(uint32 mapping, StringView text)
 	{
 		let entries = scope List<(uint32 key, uint32 value, bool merged)>();
-		if (MergedEntries(mapping, entries) case .Err)
+		int work = 0;
+		if (MergedEntries(mapping, entries, ref work) case .Err)
 			return 0;
 		for (let entry in entries)
 		{

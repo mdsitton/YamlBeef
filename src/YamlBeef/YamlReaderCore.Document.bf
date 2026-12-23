@@ -41,20 +41,38 @@ extension YamlReaderCore<TCursor>
 		mYamlDirective = false;
 		mVersionMajor = 0;
 		mVersionMinor = 0;
+		if (mTagHandles.IsEmpty)
+			return;
 		ClearAndDeleteItems!(mTagHandles);
+		// (A large index is not kept: clearing it takes time, for every document after)
+		if (mTagIndex.SlotCount > 256)
+			mTagIndex.Dispose();
+		else
+			mTagIndex.Clear();
+	}
+
+	/// Where `handle` is in mTagHandles, or a negative number. (Out of line, the key source in a variable: Beef 0.43.6 on
+	/// Windows stops with "Unable to spill vreg" for this inlined into its caller in Debug.)
+	[NoInline]
+	int FindTagHandle(StringView handle)
+	{
+		if (mTagHandles.IsEmpty)
+			return -1;
+		let handles = TagHandles(mTagHandles);
+		uint32 hash = mTagIndex.HashOf(handle);
+		uint32 id = mTagIndex.Find(handles, handle, hash);
+		return ((int)id - 1) * 2;
 	}
 
 	/// The prefix a `%TAG` directive of the current document gives `handle`, or the default of `!` and
 	/// `!!`. @return False when the handle is not declared.
 	bool TryGetTagPrefix(StringView handle, out StringView prefix)
 	{
-		for (int i = 0; i < mTagHandles.Count; i += 2)
+		int declared = FindTagHandle(handle);
+		if (declared >= 0)
 		{
-			if (mTagHandles[i] == handle)
-			{
-				prefix = mTagHandles[i + 1];
-				return true;
-			}
+			prefix = mTagHandles[declared + 1];
+			return true;
 		}
 		if (handle == "!")
 		{
@@ -315,12 +333,9 @@ extension YamlReaderCore<TCursor>
 		if (!IsBlankOrEnd(mPos))
 			return .Err(Unexpected(.InvalidDirective, "white space after the tag handle"));
 		// Copied now: reading the prefix may move the window
-		let handle = scope String(mData + handleStart, mPos - handleStart);
-		for (int i = 0; i < mTagHandles.Count; i += 2)
-		{
-			if (mTagHandles[i] == handle)
-				return .Err(Fail(.InvalidDirective, scope $"The tag handle {handle} is already declared in this document", handleStart, handle.Length));
-		}
+		let handle = scope String()..Append(mData + handleStart, mPos - handleStart);
+		if (FindTagHandle(handle) >= 0)
+			return .Err(Fail(.InvalidDirective, scope $"The tag handle {handle} is already declared in this document", handleStart, handle.Length));
 		SkipBlanks();
 		int prefixStart = mPos;
 		if (!Avail(mPos) || IsBreak(mData[mPos]))
@@ -329,9 +344,12 @@ extension YamlReaderCore<TCursor>
 			return .Err(Unexpected(.InvalidDirective, "a tag prefix"));
 		while (Avail(mPos) && !IsBlank(mData[mPos]) && !IsBreak(mData[mPos]))
 			Try!(SkipUriChar("tag prefix"));
+		if (mPos - prefixStart > cMaxTagPrefix)
+			return .Err(Fail(.ResourceLimitExceeded, scope $"A tag prefix longer than {cMaxTagPrefix} bytes: every tag that uses it repeats it", prefixStart));
 		let prefix = new String();
-		mTagHandles.Add(new String(handle));
+		mTagHandles.Add(new String()..Append(handle));
 		mTagHandles.Add(prefix);
+		mTagIndex.InsertNew(mTagIndex.HashOf(handle), (uint32)(mTagHandles.Count / 2));
 		Try!(AppendUriDecoded(prefixStart, mPos, prefix, prefixStart));
 		return ExpectDirectiveEnd("%TAG");
 	}

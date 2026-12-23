@@ -118,6 +118,8 @@ public class YamlWriter
 	int mDocuments;
 	/// The last document ended without `...`.
 	bool mOpenDocument;
+	/// A scalar being quoted or folded (never on the stack: it may be megabytes).
+	String mScratch = new .() ~ delete _;
 	bool mFailed;
 	YamlErrorKind mErrorKind;
 	String mErrorMessage = new .() ~ delete _;
@@ -290,7 +292,7 @@ public class YamlWriter
 		ref Frame parent = ref mStack.Back;
 		bool key = IsKeyPlace(parent);
 		Place(false, false, false);
-		let text = scope String(anchor.Length + 1);
+		let text = mScratch..Clear();
 		text.Append('*');
 		text.Append(anchor);
 		Token(text);
@@ -898,7 +900,7 @@ public class YamlWriter
 
 	void WriteSingle(StringView value)
 	{
-		let text = scope String(value.Length + 2);
+		let text = mScratch..Clear();
 		text.Append('\'');
 		// Runs between quotes as they are, each quote doubled
 		int run = 0;
@@ -918,7 +920,7 @@ public class YamlWriter
 
 	void WriteDouble(StringView value)
 	{
-		let text = scope String(value.Length + 2);
+		let text = mScratch..Clear();
 		text.Append('"');
 		int i = 0;
 		while (i < value.Length)
@@ -1087,7 +1089,7 @@ public class YamlWriter
 	{
 		if (Column() <= mOptions.Width)
 			return;
-		let text = scope String(StringView(mOutput, start));
+		let text = mScratch..Set(StringView(mOutput, start));
 		mOutput.Length = start;
 		int done = 0;
 		int column = start - mLineStart;
@@ -1166,7 +1168,7 @@ public class YamlWriter
 		return true;
 	}
 
-	void Fail(YamlErrorKind kind, StringView message)
+	internal void Fail(YamlErrorKind kind, StringView message)
 	{
 		if (mFailed)
 			return;

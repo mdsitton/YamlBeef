@@ -634,6 +634,34 @@ internal static class YamlResolver
 		return p;
 	}
 
+	/// Whether the text of a Float that is infinite says so (`.inf`), rather than a number too large.
+	public static bool IsInfinityText(StringView text) => text.EndsWith("inf", .OrdinalIgnoreCase);
+
+	/// The float of a Float's text (TryFloat took it, with the double `value`), rounded once.
+	public static float FloatOf(StringView text, double value)
+	{
+		if (value.IsNaN || IsInfinityText(text) || text.Contains(':'))
+			return (float)value;
+		StringView unsigned = text;
+		bool negative = text[0] == '-';
+		if (negative || text[0] == '+')
+			unsigned = text.Substring(1);
+		if (!DecimalParse.ParseFloat32(WithLeadingDigit(unsigned, scope String()), let single))
+			return (float)value;
+		return negative ? -single : single;
+	}
+
+	/// `number` (without a sign) as the number parser wants it, with a digit before the point: `.5` behind
+	/// a `0` in `buffer`. (The buffer is the heap's when it is long: a scalar may be megabytes.)
+	static StringView WithLeadingDigit(StringView number, String buffer)
+	{
+		if (number[0] != '.')
+			return number;
+		buffer.Append('0');
+		buffer.Append(number);
+		return buffer;
+	}
+
 	public static bool TryFloat(StringView text, YamlSchema schema, out YamlResolution result)
 	{
 		result = .Of(.Float);
@@ -712,16 +740,8 @@ internal static class YamlResolver
 		}
 		if (q != text.Length)
 			return false;
-		// The number without its sign or separators, for the parser
-		let digits = scope String(text.Length + 2);
-		for (int i = p; i < text.Length; i++)
-		{
-			if (text[i] != '_')
-				digits.Append(text[i]);
-		}
-		if (digits[0] == '.')
-			digits.Insert(0, '0');
-		if (!DecimalParse.ParseDouble(digits, let value, false))
+		// The number without its sign, for the parser (which skips the separators)
+		if (!DecimalParse.ParseDouble(WithLeadingDigit(text.Substring(p), scope String()), let value, underscores))
 			return false;
 		result.mBits = FloatBits.ToBits(negative ? -value : value);
 		return true;

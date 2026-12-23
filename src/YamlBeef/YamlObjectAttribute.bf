@@ -14,6 +14,18 @@ public typealias YamlNaming = FormatCore.Mapping.NamingPolicy;
 /// types, `T?` of value types, `List<T>` and `Dictionary<K, V>` (String, integer or enum keys) of
 /// these, and types with a [YamlConverter]. A class hierarchy with a Discriminator is read
 /// polymorphically.
+///
+/// Numbers must fit their field: a finite one beyond a float's or double's range is an OutOfRange error,
+/// not an infinity. Writing an enum value that is none of its cases, or a YamlTimestamp that was never
+/// set, is an InvalidValue error.
+///
+/// Reading fills an existing object: a String, object, List or Dictionary field that is null gets a new
+/// one, which the object then owns (declare such fields with `~ delete _` or a container delete), and an
+/// existing List or Dictionary is emptied first, its items deleted. A struct has no destructor: what a
+/// read made in it is deleted by its generated `YamlRelease()`, which reads call for the List items,
+/// Dictionary values and `T?` they replace; the owner of a struct, or of a container of them, calls it at
+/// the end. With an allocator the allocator owns all of it: types read that way have no `~ delete _`
+/// fields.
 [AttributeUsage(.Class | .Struct)]
 public struct YamlObjectAttribute : Attribute, IComptimeTypeApply
 {

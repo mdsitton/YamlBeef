@@ -191,6 +191,175 @@ static class YamlLimitsTests
 		}
 	}
 
+	/// The document's JSON, or `error Kind`.
+	static String JsonOf(StringView input, String output, YamlReadConfig config = .())
+	{
+		let document = scope YamlDocument();
+		if (document.Read(input, config) case .Err(let readError))
+			output.AppendF("error {}", readError.mKind);
+		else if (document.WriteJson(output) case .Err(let error))
+			output.Set(scope $"error {error.mKind}");
+		return output;
+	}
+
+	/// Integers whose conversion to decimal takes quadratic time: limited where the digits are needed.
+	[Test]
+	public static void RadixDigits()
+	{
+		let digits = scope String()..Append('f', 4096);
+		Test.Assert(JsonOf(scope $"a: 0x{digits}\n", scope .()).Length > 4900);
+		Test.Assert(JsonOf(scope $"a: 0x{digits}f\n", scope .()) == "error ResourceLimitExceeded");
+		Test.Assert(JsonOf(scope $"? 0x{digits}f\n: 1\n", scope .()) == "error ResourceLimitExceeded");
+		Test.Assert(JsonOf(scope $"? 0x{digits}\n: 1\n? 0x{digits}\n: 2\n", scope .()) == "error DuplicateKey");
+		Test.Assert(JsonOf(scope $"? 0o7{scope String()..Append('7', 100)}\n: 1\n? 0o07{scope String()..Append('7', 100)}\n: 2\n", scope .()) == "error DuplicateKey");
+		// Decimal ones are only copied; within 64 bits the length does not matter
+		let sevens = scope String()..Append('7', 9000);
+		Test.Assert(JsonOf(scope $"[{sevens}, 0x{scope String()..Append('0', 9000)}1]", scope .()) == scope $"[{sevens},1]");
+		// The value itself has no limit as text or as a double, nor does a mapping whose keys are not compared
+		let document = scope YamlDocument();
+		Test.Assert(document.Read(scope $"[0x{digits}f, 0x1{scope String()..Append('0', 200)}, -0x1, 0xFFFFFFFFFFFFFC01, 0x100000000000008001, 0x100000000000008000]") case .Ok);
+		Test.Assert(document.Root[0].TryGetDouble(let huge) && huge == double.PositiveInfinity && !document.Root[0].AppendInteger(scope String()));
+		Test.Assert(document.Root[1].TryGetDouble(let power) && power == Math.Pow(2.0, 800));
+		// Rounded to nearest, ties to even, by every bit after the 53rd
+		Test.Assert(document.Root[3].TryGetDouble(let up) && up == 18446744073709551616.0);
+		Test.Assert(document.Root[4].TryGetDouble(let above) && above == 295147905179352825856.0 + 65536);
+		Test.Assert(document.Root[5].TryGetDouble(let tie) && tie == 295147905179352825856.0);
+		var config = YamlReadConfig();
+		config.DuplicateKeys = .KeepAll;
+		Test.Assert(document.Read(scope $"? 0x{digits}f\n: 1\n", config) case .Ok);
+		config = .();
+		config.MaxRadixDigits = 0;
+		Test.Assert(JsonOf(scope $"a: 0x{digits}f\n", scope .(), config).Length > 4900);
+	}
+
+	/// Keys are compared as values, long ones and those behind aliases too.
+	[Test]
+	public static void Keys_LongAndAliased()
+	{
+		let long = scope String()..Append('x', 5000);
+		Test.Assert(JsonOf(scope $"- &a \"{long}\"\n- &b \"{long}\"\n- &c \"{long}y\"\n- {{*a : 1, *c : 2}}\n", scope .()).EndsWith("y\":2}]"));
+		for (let pair in StringView[]("*a : 1, *b : 2", "*a : 1, *a : 2", "*c : 1, *a : 2, *b : 3"))
+			Test.Assert(JsonOf(scope $"- &a \"{long}\"\n- &b \"{long}\"\n- &c \"{long}y\"\n- {{{pair}}}\n", scope .()) == "error DuplicateKey");
+		Test.Assert(JsonOf(scope $"? {long}\n: 1\n? '{long}'\n: 2\n", scope .()) == "error DuplicateKey");
+		// Of different types they are different keys
+		let number = scope String()..Append('7', 500);
+		Test.Assert(JsonOf(scope $"? {number}\n: 1\n? '{number}'\n: 2\n? !t {number}\n: 3\n", scope .()).EndsWith("\":3}"));
+		// More than the keys that are compared one by one, in mappings one after another
+		let text = scope String();
+		for (int count in int[](3, 40, 5, 2000, 17, 16, 1, 18))
+		{
+			text.Append("- {");
+			for (int i < count)
+				text.AppendF("k{}: {}, ", i, i);
+			text.Append("}\n");
+		}
+		Test.Assert(!JsonOf(text, scope .()).StartsWith("error"));
+		text.Append("- {");
+		for (int i < 40)
+			text.AppendF("k{}: {}, ", i, i);
+		text.Append("k20: 1}\n");
+		Test.Assert(JsonOf(text, scope .()) == "error DuplicateKey");
+		Test.Assert(JsonOf("!!omap [a: 1, b: 2, a: 3]", scope .()) == "error InvalidValue");
+		Test.Assert(JsonOf("!!omap [a: 1, b: 2, 'c': 3]", scope .()) == "[{\"a\":1},{\"b\":2},{\"c\":3}]");
+	}
+
+	/// What a few bytes of aliases and merge keys may stand for is limited.
+	[Test]
+	public static void Aliases_Amplification()
+	{
+		// Merge keys that go through 2^40 entries for one
+		let merges = scope String("a0: &a0 {k: 1}\n");
+		for (int i in 1 ... 40)
+			merges.AppendF("a{0}: &a{0} {{<<: [*a{1}, *a{1}]}}\n", i, i - 1);
+		Test.Assert(JsonOf(merges, scope .()) == "error ResourceLimitExceeded");
+		let document = scope YamlDocument();
+		Test.Assert(document.Read(merges) case .Ok);
+		Test.Assert(!document.Root["a40"]["none"].IsValid);
+		// A megabyte behind each of a thousand aliases, as values and as keys
+		let long = scope String()..Append('x', 1 << 20);
+		let text = scope String();
+		text.AppendF("- &a \"{}\"\n", long);
+		for (int i < 1000)
+			text.Append("- *a\n");
+		Test.Assert(JsonOf(text, scope .()) == "error ResourceLimitExceeded");
+		text.Set(scope $"- &a \"{long}\"\n");
+		for (int i < 1000)
+			text.Append("- {*a : 1}\n");
+		Test.Assert(JsonOf(text, scope .()) == "error ResourceLimitExceeded");
+		// Ordinary reuse is not
+		text.Set("base: &b {a: 1, b: 2, c: 3}\n");
+		for (int i < 500)
+			text.AppendF("job{}: {{<<: *b, c: 4, script: &s{} [x, y]}}\n", i, i);
+		Test.Assert(JsonOf(text, scope .()).EndsWith("\"job499\":{\"a\":1,\"b\":2,\"c\":4,\"script\":[\"x\",\"y\"]}}"));
+	}
+
+	/// %TAG handles are found through an index, and a prefix every tag repeats cannot be long.
+	[Test]
+	public static void TagHandles()
+	{
+		let text = scope String();
+		for (int i < 300)
+			text.AppendF("%TAG !h{}! tag:x,{}:\n", i, i);
+		text.Append("---\n[!h0!a x, !h299!b y, !!str 1]\n--- !h1!a z\n");
+		let stream = scope YamlStream();
+		Test.Assert(stream.Read(text) case .Err(let undeclared) && undeclared.mKind == .InvalidTag);
+		text.Length -= "--- !h1!a z\n".Length;
+		Test.Assert(stream.Read(text) case .Ok);
+		Test.Assert(stream[0].Root[0].Tag == "tag:x,0:a" && stream[0].Root[1].Tag == "tag:x,299:b" && stream[0].Root[2].Tag == "tag:yaml.org,2002:str");
+		Test.Assert(JsonOf(scope $"%TAG !a! x\n%TAG !b! y\n%TAG !a! z\n---\na\n", scope .()) == "error InvalidDirective");
+		Test.Assert(JsonOf(scope $"%TAG !a! x{scope String()..Append('y', 1023)}\n---\na\n", scope .()) == "\"a\"");
+		Test.Assert(JsonOf(scope $"%TAG !a! x{scope String()..Append('y', 1024)}\n---\na\n", scope .()) == "error ResourceLimitExceeded");
+	}
+
+	/// Long numbers, strings, names and handles are not copied to the stack.
+	[Test]
+	public static void LongText_StaysOffTheStack()
+	{
+		const int cLength = 4 << 20;
+		bool ok = false;
+		let thread = scope System.Threading.Thread(new [&]() =>
+			{
+				let digits = scope String()..Append('7', cLength);
+				let words = scope String();
+				while (words.Length < cLength)
+					words.Append("it's a \"word\" ");
+				words.Append('x');
+				let document = scope YamlDocument();
+				if (document.Read(scope $"[0.{digits}, .{digits}, -{digits}.5, {digits}, 0x{digits}, 1e{digits}]") case .Err)
+					return;
+				for (let node in document.Root.Children)
+				{
+					if (!node.TryGetDouble(?) || !node.TryGetFloat(?))
+						return;
+				}
+				if (!(document.Read(scope $"%TAG !{digits}! x\n---\n- &{digits} !{digits}!t a\n- *{digits}\n") case .Ok))
+					return;
+				YamlWriteOptions options = .();
+				options.Width = 80;
+				for (let style in YamlWriteStyle[](.SingleQuoted, .DoubleQuoted, .Plain, .Folded, .Literal, .Auto))
+				{
+					let output = scope String();
+					let writer = scope YamlWriter(output, options);
+					writer.StartDocument();
+					writer.StartSequence();
+					writer.Scalar(words, style, digits);
+					writer.Alias(digits);
+					writer.EndSequence();
+					writer.EndDocument();
+					if (writer.Finish() case .Err)
+						return;
+					if (document.Read(output) case .Err)
+						return;
+					if (document.Root[0].Value != words)
+						return;
+				}
+				ok = true;
+			}, 512 * 1024);
+		thread.Start(false);
+		thread.Join();
+		Test.Assert(ok);
+	}
+
 	/// Reads to the first error. @return Whether there was one (then in `error`, valid until the next
 	/// read).
 	static bool FirstError(YamlReader reader, out YamlParseError error)

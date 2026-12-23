@@ -285,10 +285,34 @@ public struct YamlNode : IEquatable<YamlNode>
 			{
 			case .Int64: value = (double)(int64)resolution.mBits;
 			case .UInt64: value = (double)resolution.mBits;
-			case .Big:
-				let digits = scope String();
-				mDocument.AppendBigInt(target, resolution, digits);
-				return DecimalParse.ParseDouble(digits, out value, false);
+			case .Big: mDocument.BigFloats(target, resolution, out value, ?);
+			}
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	/// @brief The number as a float, rounded once (`(float)` of TryGetDouble's value rounds twice, which can
+	/// give the neighbor of the nearest float), if the node resolves to a float or an integer.
+	public bool TryGetFloat(out float value)
+	{
+		value = 0;
+		if (!IsValid)
+			return false;
+		uint32 target = mDocument.Follow(mId);
+		let resolution = mDocument.Resolution(target);
+		switch (resolution.mType)
+		{
+		case .Float:
+			value = YamlResolver.FloatOf(mDocument.mNodes[target].Text, FloatBits.FromBits(resolution.mBits));
+			return true;
+		case .Int:
+			switch (resolution.mIntKind)
+			{
+			case .Int64: value = (float)(int64)resolution.mBits;
+			case .UInt64: value = (float)resolution.mBits;
+			case .Big: mDocument.BigFloats(target, resolution, ?, out value);
 			}
 			return true;
 		default:
@@ -301,7 +325,8 @@ public struct YamlNode : IEquatable<YamlNode>
 
 	/// @brief An integer's value as decimal digits (any size: `0xFFFFFFFFFFFFFFFFFF` too).
 	/// @param output The string to append to.
-	/// @return False when the node is not an integer.
+	/// @return False when the node is not an integer, or is one with more digits than
+	/// YamlReadConfig.MaxRadixDigits in hexadecimal, octal or binary (its Value has them).
 	public bool AppendInteger(String output)
 	{
 		if (Type != .Int)
@@ -312,7 +337,10 @@ public struct YamlNode : IEquatable<YamlNode>
 		{
 		case .Int64: output.AppendF("{}", (int64)resolution.mBits);
 		case .UInt64: output.AppendF("{}", resolution.mBits);
-		case .Big: mDocument.AppendBigInt(target, resolution, output);
+		case .Big:
+			if (!mDocument.TryBigDigits(target, resolution, let digits))
+				return false;
+			output.Append(digits);
 		}
 		return true;
 	}

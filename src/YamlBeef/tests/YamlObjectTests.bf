@@ -396,6 +396,216 @@ static class YamlObjectTests
 		Test.Assert(YamlSerializer.Read("chunks: [AAE=, '!']\n", again) case .Err(let badChunk) && badChunk.mPath == "/chunks/1");
 	}
 
+	/// A struct that holds a String, freed by its owner through its generated YamlRelease
+	[YamlObject]
+	struct Person
+	{
+		public String name;
+		public int32 age;
+	}
+
+	/// Structs in every place that can hold one
+	[YamlObject]
+	struct Team
+	{
+		public String title;
+		public Person lead;
+		public Person? deputy;
+		public List<Person> members;
+		public Dictionary<String, Person> byRole;
+		public Dictionary<int32, Person?> byNumber;
+		public List<List<Person>> groups;
+		public List<Team> sub;
+		public YamlBinary badge;
+		public Inner inner;
+	}
+
+	[YamlObject]
+	class Teams
+	{
+		public Team main ~ _.YamlRelease();
+		public Team? second ~ { if (_.HasValue) _.Value.YamlRelease(); };
+		public Dictionary<String, Team> others ~ { if (_ != null) { for (let entry in _) { delete entry.key; entry.value.YamlRelease(); } delete _; } };
+	}
+
+	/// Structs that hold something, read over one another in every place, also by a repeated key, a merge
+	/// and reads that fail (leaks and double frees show under LeakSanitizer and in Debug).
+	[Test]
+	public static void Structs_ReadAgain()
+	{
+		static void Team(String output, StringView name, int depth)
+		{
+			void Person(StringView of) => output.AppendF("{{name: \"{} of {}, a name long enough for the heap\", age: 3}}", of, name);
+			output.AppendF("{{title: \"the title of {}, long enough for the heap\", lead: ", name);
+			Person("the lead");
+			output.Append(", deputy: ");
+			Person("the deputy");
+			output.Append(", members: [");
+			Person("one");
+			output.Append(", ");
+			Person("two");
+			output.Append("], byRole: {first: ");
+			Person("a role");
+			output.Append(", first: ");
+			Person("the same role");
+			output.Append("}, byNumber: {1: ");
+			Person("a number");
+			output.Append(", 1: null, 1: ");
+			Person("the same number");
+			output.Append(", 2: null}, groups: [[");
+			Person("a group");
+			output.Append("], []], badge: !!binary aGVsbG8gd29ybGQhISE=, inner: {name: \"an inner name long enough for the heap\"}, sub: ");
+			if (depth == 0)
+				output.Append("null}");
+			else
+			{
+				output.Append('[');
+				Team(output, scope $"{name}'s sub", depth - 1);
+				output.Append("]}");
+			}
+		}
+		let text = scope String("main: ");
+		Team(text, "main", 2);
+		text.Append("\nsecond: ");
+		Team(text, "second", 1);
+		text.Append("\nothers: {a: ");
+		Team(text, "a", 1);
+		text.Append(", a: ");
+		Team(text, "the second a", 1);
+		text.Append("}\nsecond: ");
+		Team(text, "the last second", 0);
+		text.Append("\nmain: ");
+		Team(text, "the last main", 0);
+		text.Append('\n');
+		var config = YamlReadConfig();
+		config.DuplicateKeys = .KeepAll;
+		let teams = scope Teams();
+		for (int i < 3)
+		{
+			if (YamlSerializer.Read(text, teams, config) case .Err(let error))
+				Test.FatalError(scope $"{error}");
+			Test.Assert(teams.main.lead.name.StartsWith("the lead of the last main") && teams.main.sub == null);
+			Test.Assert(teams.second.Value.deputy.Value.name.StartsWith("the deputy of the last second"));
+			Test.Assert(teams.main.byRole["first"].name.StartsWith("the same role") && teams.main.byNumber[1].Value.name.StartsWith("the same number"));
+			Test.Assert(teams.others["a"].sub[0].title.StartsWith("the title of the second a's sub"));
+		}
+		// The same into an object that is not empty, each number in turn one that does not fit
+		int from = 0;
+		int failed = 0;
+		while (true)
+		{
+			int at = text.IndexOf("age: 3", from);
+			if (at < 0)
+				break;
+			text[at + 5] = 'x';
+			Test.Assert(YamlSerializer.Read(text, teams, config) case .Err(let error) && error.mKind == .TypeMismatch);
+			text[at + 5] = '3';
+			from = at + 6;
+			failed++;
+		}
+		Test.Assert(failed > 50);
+		Test.Assert(YamlSerializer.Read(text, teams, config) case .Ok);
+		Test.Assert(YamlSerializer.Read("main: {deputy: null, members: null, byRole: {}, byNumber: null, groups: []}\nsecond: null\nothers: null\n", teams) case .Ok);
+		Test.Assert(!teams.second.HasValue && teams.others == null && teams.main.byRole.Count == 0);
+	}
+
+	[YamlObject]
+	class Chain
+	{
+		public Chain next ~ delete _;
+		public Dictionary<String, Chain> named ~ DeleteDictionaryAndKeysAndValues!(_);
+	}
+
+	/// Objects nest to MaxTypedDepth, through aliases too, which nest deeper than the text does.
+	[Test]
+	public static void MaxTypedDepth()
+	{
+		static String Nested(int depth, String output, StringView inner = "{}")
+		{
+			for (int i < depth - 1)
+				output.Append("{next: ");
+			output.Append(inner);
+			output.Append('}', depth - 1);
+			return output;
+		}
+		static int Depth(Chain chain) => chain == null ? 0 : 1 + Depth(chain.next);
+
+		var config = YamlReadConfig();
+		config.MaxTypedDepth = 20;
+		let chain = scope Chain();
+		Test.Assert(YamlSerializer.Read(Nested(20, scope .()), chain, config) case .Ok && Depth(chain) == 20);
+		Test.Assert(YamlSerializer.Read(Nested(21, scope .()), chain, config) case .Err(let error) && error.mKind == .ResourceLimitExceeded);
+		Test.Assert(error.mMessage.Contains("MaxTypedDepth (20)") && error.mPath.StartsWith("/next/next/") && error.mLine == 1);
+		// (The count is right again after an error)
+		let document = scope YamlDocument();
+		Test.Assert(document.Read(scope $"[{Nested(21, scope .())}, {Nested(20, scope .())}]", config) case .Ok);
+		for (int i < 3)
+		{
+			Test.Assert(YamlSerializer.Read(document.Root[0], chain) case .Err);
+			let fresh = scope Chain();
+			Test.Assert(YamlSerializer.Read(document.Root[1], fresh) case .Ok && Depth(fresh) == 20);
+		}
+		config.MaxTypedDepth = 0;
+		Test.Assert(YamlSerializer.Read(Nested(400, scope .()), chain, config) case .Ok && Depth(chain) == 400);
+		// The default: 400 levels, and an alias of 400 more in the innermost
+		Test.Assert(YamlReadConfig().MaxTypedDepth == 512);
+		Test.Assert(document.Read(scope $"- &a {Nested(400, scope .())}\n- {Nested(400, scope .(), "*a")}\n") case .Ok);
+		Test.Assert(YamlSerializer.Read(document.Root[0], chain) case .Ok);
+		Test.Assert(YamlSerializer.Read(document.Root[1], chain) case .Err(let deep) && deep.mKind == .ResourceLimitExceeded && deep.mMessage.Contains("MaxTypedDepth (512)"));
+		// Skipped content nests as MaxDepth allows
+		Test.Assert(YamlSerializer.Read(scope $"other: {Nested(500, scope .())}\n", chain) case .Ok);
+	}
+
+	[AllowDuplicates]
+	enum Port { Web = 80, Http = 80, Tls = 443 }
+
+	[YamlObject]
+	class Values
+	{
+		public float single;
+		public double number;
+		public Port port;
+		public List<float> singles ~ delete _;
+		public Dictionary<Port, Port> ports ~ delete _;
+		public YamlTimestamp? time;
+	}
+
+	/// What a field cannot hold, or YAML cannot, is an error, not another value.
+	[Test]
+	public static void Values_ThatDoNotFit()
+	{
+		let values = scope Values();
+		// Rounded once, from the text (through a double the first two give the neighbor)
+		Test.Assert(YamlSerializer.Read("singles: [7.038531e-26, 0x1000001000000001, .5, -1.5e3, 3.4028235e38, 1e-60, .inf, -.INF, .nan, 16777217, 0b1]", values) case .Err(let binary) && binary.mPath == "/singles/10");
+		Test.Assert(YamlSerializer.Read("singles: [7.038531e-26, 0x1000001000000001, .5, -1.5e3, 3.4028235e38, 1e-60, .inf, -.INF, .nan, 16777217, 5., +2.5]", values) case .Ok);
+		let singles = values.singles;
+		// (By its bits: the compiler rounds the literal twice too)
+		float first = singles[0];
+		Test.Assert(*(uint32*)&first == 0x15AE43FD && singles[1] == 1152921642045800448.0f && singles[2] == 0.5f && singles[3] == -1500 && singles[4] == float.MaxValue);
+		Test.Assert(singles[5] == 0 && singles[6] == float.PositiveInfinity && singles[7] == float.NegativeInfinity && singles[8].IsNaN && singles[9] == 16777216 && singles[10] == 5 && singles[11] == 2.5f);
+		for (let text in StringView[]("single: 1e39", "single: -4e38", "single: 1e999", "number: 1e999", "number: -1e999", "single: 0x1000000000000000000000000000000000"))
+			Test.Assert(YamlSerializer.Read(text, values) case .Err(let error) && error.mKind == .OutOfRange, scope String(text));
+		let huge = scope String("number: 0x1")..Append('0', 300);
+		Test.Assert(YamlSerializer.Read(huge, values) case .Err(let big) && big.mKind == .OutOfRange && big.mMessage.Length < 200);
+		Test.Assert(YamlSerializer.Read("single: .inf\nnumber: -.inf", values) case .Ok && values.single.IsInfinity && values.number == double.NegativeInfinity);
+
+		// Two cases of one value: both names are read, the first is written; no case is an error
+		values.single = 1;
+		values.number = 2;
+		values.singles.Clear();
+		Test.Assert(YamlSerializer.Read("port: Http\nports: {Http: Tls}", values) case .Ok && values.port == .Web && values.ports[.Web] == .Tls);
+		let output = scope String();
+		Test.Assert(YamlSerializer.Write(values, output) case .Ok && output.Contains("port: Web\n") && output.Contains("Web: Tls\n"), output);
+		values.port = (Port)7;
+		Test.Assert(YamlSerializer.Write(values, output..Clear()) case .Err(let noCase) && noCase.mKind == .InvalidValue && noCase.mMessage.StartsWith("7 is none of the cases"));
+		values.port = .Tls;
+		values.ports[(Port)8] = .Web;
+		Test.Assert(YamlSerializer.Write(values, output..Clear()) case .Err(let noKey) && noKey.mKind == .InvalidValue);
+		values.ports.Clear();
+		values.time = YamlTimestamp();
+		Test.Assert(YamlSerializer.Write(values, output..Clear()) case .Err(let noTime) && noTime.mKind == .InvalidValue);
+	}
+
 	[Test]
 	public static void ReadAll()
 	{

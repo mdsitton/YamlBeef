@@ -151,6 +151,8 @@ internal struct YamlKeyValue : IHashable, IEquatable<YamlKeyValue>
 		Int,
 		UInt,
 		BigInt,
+		/// A big integer with more digits than MaxRadixDigits: its text as written.
+		LongInt,
 		Float,
 		String,
 		/// A scalar with a tag no schema resolves (`!foo a`), or invalid for its tag: the tag and text.
@@ -160,25 +162,35 @@ internal struct YamlKeyValue : IHashable, IEquatable<YamlKeyValue>
 	}
 
 	public Kind mKind;
+	/// mText is long: the one copy every equal text has (YamlDocument.OneCopy), so its address says it all.
+	public bool mOneCopy;
+	/// Seeded per document (YamlDocument.Hashed).
+	public uint32 mHash;
 	public uint64 mBits;
 	public StringView mText;
 
-	public int GetHashCode()
-	{
-		int hash = (int)mKind * 31 + mBits.GetHashCode();
-		if (!mText.IsEmpty)
-			hash = hash * 31 + mText.GetHashCode();
-		return hash;
-	}
+	public int GetHashCode() => (int)mHash;
 
-	public bool Equals(YamlKeyValue other) => mKind == other.mKind && mBits == other.mBits && mText == other.mText;
+	public bool Equals(YamlKeyValue other)
+	{
+		if (mHash != other.mHash || mKind != other.mKind || mBits != other.mBits || mText.Length != other.mText.Length)
+			return false;
+		return mText.Ptr == other.mText.Ptr || (!mOneCopy && mText == other.mText);
+	}
 }
 
 /// The keys of one open mapping while a document is built: a scan for few keys, an index for many.
 internal class YamlKeySet
 {
-	public GrowList<(YamlKeyValue key, uint32 node, int hash)> mKeys ~ delete _;
-	public Dictionary<YamlKeyValue, int> mIndex ~ delete _;
+	/// Up to this many keys are compared one by one, more are indexed.
+	const int cScanned = 16;
+	/// The largest index kept for the next mapping: clearing one takes time in what it could hold, which
+	/// every small mapping after a large one would pay.
+	const int cKept = 1024;
+
+	public GrowList<(YamlKeyValue key, uint32 node)> mKeys ~ delete _;
+	/// The positions in mKeys, by key, when there are more than cScanned.
+	Dictionary<YamlKeyValue, int> mIndex ~ delete _;
 	/// FirstWins: a duplicate key whose entry is dropped once its value is read, and that value.
 	public uint32 mDropKey;
 	public uint32 mDropValue;
@@ -190,33 +202,38 @@ internal class YamlKeySet
 
 	public void Clear()
 	{
+		if (mKeys.Count > cKept)
+			DeleteAndNullify!(mIndex);
+		else if (mKeys.Count > cScanned)
+			mIndex.Clear();
 		mKeys.Clear();
-		mIndex?.Clear();
 		mDropKey = 0;
 		mDropValue = 0;
 	}
 
-	/// The position of `key` (whose hash is `hash`) among the keys, or -1.
-	public int IndexOf(YamlKeyValue key, int hash)
+	/// The position of `key` among the keys, or -1.
+	public int IndexOf(YamlKeyValue key)
 	{
-		if (mIndex != null)
+		if (mKeys.Count > cScanned)
 			return mIndex.TryGetValue(key, let index) ? index : -1;
 		for (int i < mKeys.Count)
 		{
-			if (mKeys[i].hash == hash && mKeys[i].key == key)
+			if (mKeys[i].key == key)
 				return i;
 		}
 		return -1;
 	}
 
-	public void Add(YamlKeyValue key, uint32 node, int hash)
+	/// Adds a key that is not among them.
+	public void Add(YamlKeyValue key, uint32 node)
 	{
-		mKeys.Add((key, node, hash));
-		if (mIndex != null)
+		mKeys.Add((key, node));
+		if (mKeys.Count > cScanned + 1)
 			mIndex[key] = mKeys.Count - 1;
-		else if (mKeys.Count > 16)
+		else if (mKeys.Count == cScanned + 1)
 		{
-			mIndex = new .();
+			if (mIndex == null)
+				mIndex = new .();
 			for (int i < mKeys.Count)
 				mIndex[mKeys[i].key] = i;
 		}
@@ -252,6 +269,12 @@ internal class YamlComposer
 	public void Start(YamlDuplicateKeys duplicates)
 	{
 		mDuplicates = duplicates;
+		// (Cleared, a table takes time in what it could hold: not for every document after a large one)
+		if (mAnchors.Count > 1024)
+		{
+			delete mAnchors;
+			mAnchors = new .();
+		}
 		mAnchors.Clear();
 		mOpen.Clear();
 		mOpenMappings = 0;
@@ -318,6 +341,7 @@ public class YamlDocument
 	{
 		mNodes = new .();
 		mText = new .();
+		mKeySeed = ByteHash.NewSeed();
 		Clear();
 	}
 
@@ -398,6 +422,9 @@ public class YamlDocument
 		mVersionMajor = 0;
 		mVersionMinor = 0;
 		mMaxAliasExpansion = 0;
+		mTypedDepth = 0;
+		mMaxTypedDepth = YamlReadConfig().MaxTypedDepth;
+		ClearKeys();
 	}
 
 	/// @brief The root node: invalid when the stream had no document.
@@ -436,7 +463,8 @@ public class YamlDocument
 
 	/// @brief Read the only document of `input` (a stream of no documents leaves Root invalid; more than
 	/// one is a MultipleDocuments error: read those with YamlStream).
-	/// @param input The YAML text (UTF-8).
+	/// @param input The YAML text (UTF-8). Not a view of this document's own text (a scalar's Value), which
+	/// reading releases first: copy that.
 	/// @param config The schema, duplicate-key policy, limits and source name.
 	/// @return .Ok, or the first error.
 	public Result<void, YamlParseError> Read(StringView input, YamlReadConfig config = .())
@@ -560,6 +588,8 @@ public class YamlDocument
 			mSchema = .Yaml11;
 		mMaxAliasExpansion = config.MaxAliasExpansion;
 		mMaxNodes = config.MaxNodes;
+		mMaxRadixDigits = config.MaxRadixDigits;
+		mMaxTypedDepth = config.MaxTypedDepth;
 		mBuild.Start(config.DuplicateKeys);
 		// A stream keeps no text to find positions in: record them as the nodes are read
 		mBuild.mRecordPositions = config.Positions && reader.InputText.Ptr == null;
@@ -742,11 +772,12 @@ public class YamlDocument
 		if (record.mKind == .Mapping || record.mKind == .Sequence)
 			return .Ok;
 		YamlKeyValue key = KeyValue(id);
-		int hash = key.GetHashCode();
-		int index = keys.IndexOf(key, hash);
+		if (key.mKind == .LongInt)
+			return .Err(reader.MakeError(.ResourceLimitExceeded, scope $"An integer key has more digits than MaxRadixDigits ({mMaxRadixDigits}): it cannot be compared with the mapping's other keys", reader.Offset));
+		int index = keys.IndexOf(key);
 		if (index < 0)
 		{
-			keys.Add(key, id, hash);
+			keys.Add(key, id);
 			return .Ok;
 		}
 		switch (mBuild.mDuplicates)
@@ -839,73 +870,6 @@ public class YamlDocument
 		}
 		return record.mResolution;
 	}
-
-	/// A big integer's value as decimal digits.
-	internal void AppendBigInt(uint32 id, YamlResolution resolution, String output)
-	{
-		StringView text = mNodes[id].Text;
-		BigDecimal.AppendRadixAsDecimal(output, text.Substring(resolution.BigDigitsStart), resolution.BigRadix, resolution.BigNegative);
-	}
-
-	/// The key `id` (a scalar or an alias) as a value, for the duplicate check.
-	YamlKeyValue KeyValue(uint32 id)
-	{
-		uint32 target = Follow(id);
-		ref YamlNodeRecord record = ref mNodes[target];
-		YamlKeyValue key = default;
-		if (record.mKind != .Scalar)
-		{
-			key.mKind = .Node;
-			key.mBits = target;
-			return key;
-		}
-		YamlResolution resolution = Resolution(target);
-		switch (resolution.mType)
-		{
-		case .Null:
-			key.mKind = .Null;
-		case .Bool:
-			key.mKind = .Bool;
-			key.mBits = resolution.mBits;
-		case .Int:
-			switch (resolution.mIntKind)
-			{
-			case .Int64:
-				key.mKind = .Int;
-				key.mBits = resolution.mBits;
-			case .UInt64:
-				key.mKind = .UInt;
-				key.mBits = resolution.mBits;
-			case .Big:
-				key.mKind = .BigInt;
-				let digits = scope String();
-				AppendBigInt(target, resolution, digits);
-				key.mText = mText.Copy(digits);
-			}
-		case .Float:
-			key.mKind = .Float;
-			double value = FloatBits.FromBits(resolution.mBits);
-			// Equal values are equal keys: -0.0 is 0.0, and every NaN is .nan
-			if (value == 0)
-				value = 0;
-			key.mBits = value.IsNaN ? 0x7FF8000000000000UL : FloatBits.ToBits(value);
-		case .String:
-			StringView tag = record.mTag != 0 ? mNames[record.mTag] : default;
-			if (tag.IsEmpty || tag == "!" || tag == "tag:yaml.org,2002:str")
-				key.mKind = .String;
-			else
-			{
-				key.mKind = .Tagged;
-				key.mBits = record.mTag;
-			}
-			key.mText = record.Text;
-		default:
-			key.mKind = .Tagged;
-			key.mBits = record.mTag;
-			key.mText = record.Text;
-		}
-		return key;
-	}
 }
 
 /// @brief A YAML stream: its documents, in order (`a: 1\n---\nb: 2` holds two).
@@ -964,7 +928,8 @@ public class YamlStream
 	public List<YamlDiagnostic> Errors => mErrors;
 
 	/// @brief Read every document of `input`.
-	/// @param input The YAML text (UTF-8).
+	/// @param input The YAML text (UTF-8). Not a view of a document of this stream (a scalar's Value),
+	/// which reading releases first: copy that.
 	/// @param config The schema, duplicate-key policy, limits and source name.
 	/// @return .Ok, or the first error (the stream is then empty).
 	public Result<void, YamlParseError> Read(StringView input, YamlReadConfig config = .())
