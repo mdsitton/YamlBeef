@@ -35,7 +35,11 @@ internal enum YamlNodeFlags : uint8
 	/// Made by a mutation: not read, so no position.
 	New = 8,
 	/// A mapping with a merge key `<<` (YamlReadConfig.MergeKeys): lookups see the merged entries.
-	Merge = 16
+	Merge = 16,
+	/// A mapping's value: every second child of one (YamlDocument.IsKeyNode: the others are keys).
+	Value = 32,
+	/// A scalar set in code whose text is not valid UTF-8: writing it is an error.
+	NotUtf8 = 64
 }
 
 /// A node: tree links (FormatCore's Tree), what was written (kind, style, tag, anchor, text), and the
@@ -362,6 +366,8 @@ public class YamlDocument
 		mPositionLength = 0;
 		DeleteAndNullify!(mSpans);
 		mDeletions?.Clear();
+		mDropped?.Clear();
+		mDroppedEnds?.Clear();
 		ClearComments();
 		ClearNodes();
 	}
@@ -402,6 +408,8 @@ public class YamlDocument
 	internal void SetPositionText(StringView text)
 	{
 		mLineIndex?.Clear();
+		mLineFrom = 0;
+		mLineTo = 0;
 		mPositionText = text.Ptr;
 		mPositionLength = text.Length;
 	}
@@ -422,6 +430,8 @@ public class YamlDocument
 		mVersionMajor = 0;
 		mVersionMinor = 0;
 		mMaxAliasExpansion = 0;
+		mAnchorNumber = 0;
+		mRepeatedAnchors = false;
 		mTypedDepth = 0;
 		mMaxTypedDepth = YamlReadConfig().MaxTypedDepth;
 		ClearKeys();
@@ -568,7 +578,9 @@ public class YamlDocument
 	{
 		let config = reader.Config;
 		mBuild.mCollect = config.CollectErrors;
-		StartCapture(config.PreserveStyle && reader.InputText.Ptr != null);
+		if (config.PreserveStyle && reader.InputText.Length > int32.MaxValue)
+			return .Err(reader.MakeError(.ResourceLimitExceeded, "PreserveStyle keeps positions in 32 bits: the input is larger than 2 GiB", reader.Offset));
+		StartCapture(config.PreserveStyle ? reader.InputText : default);
 		mMergeKeys = config.MergeKeys;
 		YamlEvent first;
 		switch (reader.Next())
@@ -581,6 +593,7 @@ public class YamlDocument
 		if (first == .StreamEnd)
 			return false;
 		mExplicitStart = reader.IsExplicit;
+		mOwnHandles = reader.OwnsHandles;
 		mVersionMajor = (int32)reader.VersionMajor;
 		mVersionMinor = (int32)reader.VersionMinor;
 		mSchema = config.Schema;
@@ -619,7 +632,11 @@ public class YamlDocument
 			case .DocumentEnd:
 				mExplicitEnd = reader.IsExplicit;
 				if (mBuild.mDropped)
+				{
 					ReviveAliases();
+					if (mMaxNodes > 0 && NodeCount > mMaxNodes)
+						return .Err(reader.MakeError(.ResourceLimitExceeded, scope $"The document has more nodes than MaxNodes ({mMaxNodes}), with those that aliases to dropped entries keep", reader.Offset));
+				}
 				if (mSpans != null)
 				{
 					// Where the next document's part of the source starts: after `...`, or at the end
@@ -734,7 +751,11 @@ public class YamlDocument
 			{
 				record.mAnchor = Names.Intern(anchor);
 				// The most recent node with the name: aliases inside it (a cycle) refer to it too
-				mBuild.mAnchors[record.mAnchor] = id;
+				if (!mBuild.mAnchors.TryAdd(record.mAnchor, id))
+				{
+					mBuild.mAnchors[record.mAnchor] = id;
+					mRepeatedAnchors = true;
+				}
 			}
 		}
 		if (mSpans != null)
@@ -754,15 +775,19 @@ public class YamlDocument
 		uint32 parent = mBuild.mOpen.Back;
 		YamlTree.LinkLastFresh(mNodes.Ptr, parent, id);
 		ref YamlNodeRecord parentRecord = ref mNodes[parent];
-		// A merge key marks its mapping (its value is checked once complete: CheckMerge)
-		if (mNodes[id].mLength == 2 && mMergeKeys && parentRecord.mKind == .Mapping && (parentRecord.mCount & 1) == 1 && IsMergeKey(id))
+		if (parentRecord.mKind != .Mapping)
+			return .Ok;
+		bool value = (parentRecord.mCount & 1) == 0;
+		if (value)
+			mNodes[id].mFlags |= .Value;
+		// A merge key marks its mapping (its value is checked once complete: CheckMerges)
+		else if (mNodes[id].mLength == 2 && mMergeKeys && IsMergeKey(id))
 			parentRecord.mFlags |= .Merge;
-		if (parentRecord.mKind != .Mapping || mBuild.mDuplicates == .KeepAll)
+		if (mBuild.mDuplicates == .KeepAll)
 			return .Ok;
 		let keys = mBuild.mKeySets[mBuild.mOpenMappings - 1];
-		if ((parentRecord.mCount & 1) == 0)
+		if (value)
 		{
-			// A value
 			if (keys.mDropKey != 0)
 				keys.mDropValue = id;
 			return .Ok;
@@ -794,6 +819,8 @@ public class YamlDocument
 			// The earlier entry goes; this one stays where it is
 			uint32 earlier = keys.mKeys[index].node;
 			uint32 earlierValue = mNodes[earlier].mNext;
+			if (mSpans != null && earlierValue != 0)
+				DropSource(parent, earlier, earlierValue);
 			YamlTree.RemoveSubtree(mNodes.Ptr, earlier);
 			if (earlierValue != 0)
 				YamlTree.RemoveSubtree(mNodes.Ptr, earlierValue);
@@ -815,6 +842,8 @@ public class YamlDocument
 		let keys = mBuild.mKeySets[mBuild.mOpenMappings - 1];
 		if (keys.mDropValue == id && mNodes[id].mParent == mBuild.mOpen.Back)
 		{
+			if (mSpans != null)
+				DropSource(mNodes[id].mParent, keys.mDropKey, id);
 			YamlTree.RemoveSubtree(mNodes.Ptr, keys.mDropKey);
 			YamlTree.RemoveSubtree(mNodes.Ptr, id);
 			keys.mDropKey = 0;
@@ -834,14 +863,7 @@ public class YamlDocument
 			return;
 		}
 		output.Append('`');
-		StringView text = record.Text;
-		if (text.Length > 60)
-		{
-			output.Append(text.Substring(0, 57));
-			output.Append("...");
-		}
-		else
-			output.Append(text);
+		YamlChar.AppendShortened(record.Text, output);
 		output.Append('`');
 	}
 

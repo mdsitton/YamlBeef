@@ -201,6 +201,32 @@ static class YamlObjectTests
 		Test.Assert(YamlSerializer.Read("on: yes\n", flag, config) case .Ok && flag.on);
 	}
 
+	/// A Dictionary's integer keys are read as its values are: `010` is 8 under YAML 1.1.
+	[Test]
+	public static void KeysUnderTheSchema()
+	{
+		for (let schema in YamlSchema[](.Core, .Json, .Yaml11))
+		{
+			let settings = scope Settings();
+			YamlReadConfig config = .();
+			config.Schema = schema;
+			Test.Assert(YamlSerializer.Read("port: 1\nnames: {10: a}\n", settings, config) case .Ok);
+			Test.Assert(settings.names.ContainsKey(10));
+			let octal = YamlSerializer.Read("port: 1\nnames: {010: a}\n", settings, config);
+			switch (schema)
+			{
+			case .Json:
+				Test.Assert(octal case .Err(let error) && error.mKind == .TypeMismatch);
+			case .Yaml11:
+				Test.Assert(octal case .Ok);
+				Test.Assert(settings.names.ContainsKey(8));
+			default:
+				Test.Assert(octal case .Ok);
+				Test.Assert(settings.names.ContainsKey(10));
+			}
+		}
+	}
+
 	[Test]
 	public static void Errors()
 	{
@@ -228,6 +254,7 @@ static class YamlObjectTests
 		// A cycle cannot be copied
 		let inner = scope Inner();
 		Test.Assert(YamlSerializer.Read("&a {name: x, next: *a}\n", inner) case .Err(let cycle) && cycle.mKind == .CyclicAlias);
+		Test.Assert(StringView(cycle.mMessage).Contains("The alias *a is inside"));
 		// The copies count against MaxAliasExpansion
 		YamlReadConfig config = .();
 		config.MaxAliasExpansion = 10;

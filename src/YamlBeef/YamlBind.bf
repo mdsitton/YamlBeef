@@ -123,7 +123,7 @@ public static class YamlBind
 		let document = node.mDocument;
 		uint32 target = node.mDocument.Follow(node.mId);
 		if (YamlTree.IsSelfOrAncestor(document.mNodes.Ptr, target, node.mId))
-			return .Err(At(node, .CyclicAlias, scope $"The alias *{node.Value} is inside the node it refers to: a typed read cannot copy a cycle"));
+			return .Err(At(node, .CyclicAlias, scope $"The alias *{node.Anchor} is inside the node it refers to: a typed read cannot copy a cycle"));
 		if (!document.ChargeAlias(target))
 			return .Err(At(node, .ResourceLimitExceeded, "Aliases expand to more nodes than MaxAliasExpansion allows"));
 		return YamlNode(document, target);
@@ -272,14 +272,7 @@ public static class YamlBind
 		return value;
 	}
 
-	/// `text` for a message: the start of a long one.
-	static void Shortened(StringView text, String output)
-	{
-		if (text.Length <= 60)
-			output.Append(text);
-		else
-			output..Append(text.Substring(0, 57))..Append("...");
-	}
+	static void Shortened(StringView text, String output) => YamlChar.AppendShortened(text, output);
 
 	/// @brief A timestamp: a `!!timestamp`, or a string in its form (`2001-12-14`, `2001-12-14 21:59:43.10
 	/// -5`), which the Core schema leaves a string.
@@ -413,10 +406,18 @@ public static class YamlBind
 		return .Ok;
 	}
 
+	/// A Dictionary key's text as the document's schema reads a plain scalar (`010` is 8 under YAML 1.1, as
+	/// it is as a value); Failsafe, which has strings only, as Core.
+	static YamlResolution KeyInteger(YamlNode key, StringView text)
+	{
+		let schema = key.mDocument.mSchema;
+		return YamlResolver.Implicit(text, schema == .Failsafe ? .Core : schema);
+	}
+
 	/// @brief An integer key of a Dictionary (its text read as the schema reads integers).
 	public static Result<int64, YamlParseError> ParseKeyInteger(YamlNode key, StringView text, int64 min, int64 max)
 	{
-		let resolution = YamlResolver.Implicit(text, .Core);
+		let resolution = KeyInteger(key, text);
 		if (resolution.mType != .Int || resolution.mIntKind != .Int64)
 			return .Err(At(key, .TypeMismatch, scope $"The key `{text}` is not an integer"));
 		int64 value = (int64)resolution.mBits;
@@ -428,7 +429,7 @@ public static class YamlBind
 	/// @brief An unsigned 64-bit integer key of a Dictionary.
 	public static Result<uint64, YamlParseError> ParseKeyUInt64(YamlNode key, StringView text)
 	{
-		let resolution = YamlResolver.Implicit(text, .Core);
+		let resolution = KeyInteger(key, text);
 		if (resolution.mType != .Int || resolution.mIntKind == .Big || (resolution.mIntKind == .Int64 && (int64)resolution.mBits < 0))
 			return .Err(At(key, .TypeMismatch, scope $"The key `{text}` is not an unsigned integer"));
 		return resolution.mBits;

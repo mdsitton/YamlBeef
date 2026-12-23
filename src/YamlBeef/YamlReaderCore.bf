@@ -355,6 +355,12 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 			mFailed = true;
 			return .Err(default);
 		}
+		if (mPos - mStepBase > int32.MaxValue - 16)
+		{
+			Fail(.ResourceLimitExceeded, "A node of more than 2 GiB of input", mStepBase);
+			mFailed = true;
+			return .Err(default);
+		}
 		if (mConfig.MaxScalarBytes > 0)
 		{
 			for (let record in mQueue.Span)
@@ -618,6 +624,29 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 		AddEvent(kind, offset);
 	}
 
+	/// The most decoded text mText may hold: a String stops the program past 1 GiB (with room for what
+	/// comes in ones and twos: a space for a line break, an escape).
+	const int cMaxText = 0x3FFFFFFF - (1 << 20);
+
+	/// The input from `start` to `end` appended to the text being decoded.
+	[Inline]
+	Result<void, YamlFailure> AppendRun(int start, int end)
+	{
+		if (mText.Length + (end - start) > cMaxText)
+			return .Err(Fail(.ResourceLimitExceeded, "A scalar of more than 1 GiB", start));
+		mText.Append(mData + start, end - start);
+		return .Ok;
+	}
+
+	/// More input is at hand than an event's record holds offsets for (32 bits): each step's is checked
+	/// (CheckStep). Asked where the input grows, not for every scalar.
+	[Inline]
+	void CheckWindow()
+	{
+		if (mEnd - mStepBase > int32.MaxValue - 16)
+			mCheckSteps = true;
+	}
+
 	/// A scalar whose value is mText from `valueStart` on.
 	void EmitScalar(YamlScalarStyle style, int valueStart, int offset)
 	{
@@ -682,17 +711,20 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	[Inline]
 	bool Grow(int pos, int count)
 	{
-		bool grew = mCursor.Fill(ref mData, ref mBase, ref mEnd, Math.Min(mKeep, mPos), pos, count);
-		if (!grew)
+		// (False for a cursor over memory, which leaves nothing of the rest)
+		if (mCursor.Fill(ref mData, ref mBase, ref mEnd, Math.Min(mKeep, mPos), pos, count))
 		{
-			if (mCursor.HasInputError)
-			{
-				mInputFailed = true;
-				mCheckSteps = true;
-			}
-			return false;
+			CheckWindow();
+			if (pos + count <= mEnd)
+				return true;
 		}
-		return pos + count <= mEnd;
+		// (Also when some of it came: a character the input's failure cuts is not a wrong one)
+		if (mCursor.HasInputError)
+		{
+			mInputFailed = true;
+			mCheckSteps = true;
+		}
+		return false;
 	}
 
 	// Characters
@@ -1010,7 +1042,9 @@ internal class YamlReaderCore<TCursor> where TCursor : IInputCursor
 	{
 		int line = 0;
 		int column = 0;
-		if (mCursor.Locate(offset, var l, var c))
+		// (A stream locates forward only: what lies before the current step, a collection's start at its end,
+		// is reported where the read is)
+		if (mCursor.Locate(offset, var l, var c) || mCursor.Locate(Math.Max(mStepBase, offset), out l, out c))
 		{
 			line = l;
 			column = c;

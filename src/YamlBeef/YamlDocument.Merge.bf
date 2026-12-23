@@ -129,87 +129,157 @@ extension YamlDocument
 
 	/// The effective entries of `mapping` (which has merge keys) appended to `output`: its own entries
 	/// in order, each `<<` replaced by the entries it merges that no explicit key and no earlier merge
-	/// gave (`merged` set on those). `work` counts the entries looked at, against the alias budget: a
+	/// gave (`merged` set on those). `work` counts the mappings and entries looked at, against the alias budget: a
 	/// mapping that merges two that merge two each... has few entries and takes 2^depth steps to find.
-	internal Result<void, YamlParseError> MergedEntries(uint32 mapping, List<(uint32 key, uint32 value, bool merged)> output, ref int work, int depth = 0)
+	internal Result<void, YamlParseError> MergedEntries(uint32 mapping, List<(uint32 key, uint32 value, bool merged)> output, ref int work)
 	{
-		if (depth > 64)
-			return .Err(JsonError(.CyclicAlias, "Merge keys merge a mapping into itself (through aliases)", mapping));
-		// The explicit keys: they win wherever they are
-		let keys = scope YamlKeySet();
-		for (uint32 key = mNodes[mapping].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
+		// Mappings that merge mappings that merge... are kept here, not on the stack: a document decides how
+		// many there are
+		let first = scope MergeFrame(output, false);
+		OpenMerge(first, mapping);
+		let frames = scope List<MergeFrame>();
+		frames.Add(first);
+		HashSet<uint32> open = null;
+		defer
+		{
+			delete open;
+			for (int i = 1; i < frames.Count; i++)
+				delete frames[i];
+		}
+		while (true)
+		{
+			let frame = frames.Back;
+			uint32 source;
+			if (frame.mItem != 0)
+			{
+				// The next mapping of a merge key's sequence
+				uint32 item = frame.mItem;
+				frame.mItem = mNodes[item].mNext;
+				source = Follow(item);
+				if (mNodes[source].mKind != .Mapping)
+					return .Err(JsonError(.InvalidValue, "A merge key's sequence holds something other than mappings", item));
+			}
+			else if (frame.mKey != 0)
+			{
+				uint32 key = frame.mKey;
+				uint32 value = mNodes[key].mNext;
+				frame.mKey = value != 0 ? mNodes[value].mNext : 0;
+				if (value == 0)
+					continue;
+				if (!IsMergeKey(key))
+				{
+					frame.mEntries.Add((key, value, false));
+					continue;
+				}
+				source = Follow(value);
+				if (mNodes[source].mKind == .Sequence)
+				{
+					frame.mItem = mNodes[source].mFirstChild;
+					continue;
+				}
+				if (mNodes[source].mKind != .Mapping)
+					return .Err(JsonError(.InvalidValue, "A merge key's value must be a mapping, an alias of one, or a sequence of them", value));
+			}
+			else
+			{
+				// Complete: its entries join those of the one that merges it
+				if (frames.Count == 1)
+					return .Ok;
+				let into = frames[frames.Count - 2];
+				for (let entry in frame.mEntries)
+					Try!(MergeEntry(entry.key, entry.value, frame.mMapping, into.mKeys, into.mEntries, ref work));
+				open.Remove(frame.mMapping);
+				frames.PopBack();
+				delete frame;
+				continue;
+			}
+			// (A mapping counts too: ones without entries can be merged 2^depth times as well)
+			Try!(CountMerged(source, ref work));
+			if (mNodes[source].mFlags.HasFlag(.Merge))
+			{
+				if (open == null)
+					open = new .();
+				if (source == mapping || !open.Add(source))
+					return .Err(JsonError(.CyclicAlias, "Merge keys merge a mapping into itself (through aliases)", source));
+				let next = new MergeFrame(new .(), true);
+				frames.Add(next);
+				OpenMerge(next, source);
+				continue;
+			}
+			for (uint32 key = mNodes[source].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
+			{
+				uint32 value = mNodes[key].mNext;
+				if (value == 0)
+					break;
+				Try!(MergeEntry(key, value, source, frame.mKeys, frame.mEntries, ref work));
+			}
+		}
+	}
+
+	/// A mapping whose merge keys are being applied (MergedEntries).
+	class MergeFrame
+	{
+		public uint32 mMapping;
+		/// Its next key, and the next item of the sequence its current merge key has.
+		public uint32 mKey;
+		public uint32 mItem;
+		/// Its explicit keys, and those merged so far.
+		public YamlKeySet mKeys = new .() ~ delete _;
+		public List<(uint32 key, uint32 value, bool merged)> mEntries;
+		bool mOwnsEntries;
+
+		public this(List<(uint32 key, uint32 value, bool merged)> entries, bool owns)
+		{
+			mEntries = entries;
+			mOwnsEntries = owns;
+		}
+
+		public ~this()
+		{
+			if (mOwnsEntries)
+				delete mEntries;
+		}
+	}
+
+	/// Starts with `mapping`: its explicit keys win wherever they are.
+	void OpenMerge(MergeFrame frame, uint32 mapping)
+	{
+		frame.mMapping = mapping;
+		frame.mKey = mNodes[mapping].mFirstChild;
+		for (uint32 key = frame.mKey; key != 0; key = mNodes[mNodes[key].mNext].mNext)
 		{
 			if (!IsMergeKey(key))
 			{
 				YamlKeyValue value = KeyValue(key);
-				if (keys.IndexOf(value) < 0)
-					keys.Add(value, key);
+				if (frame.mKeys.IndexOf(value) < 0)
+					frame.mKeys.Add(value, key);
 			}
 			if (mNodes[key].mNext == 0)
 				break;
 		}
-		for (uint32 key = mNodes[mapping].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
-		{
-			uint32 value = mNodes[key].mNext;
-			if (value == 0)
-				break;
-			if (!IsMergeKey(key))
-			{
-				output.Add((key, value, false));
-				continue;
-			}
-			uint32 source = Follow(value);
-			if (mNodes[source].mKind == .Mapping)
-				Try!(MergeSource(source, keys, output, ref work, depth));
-			else if (mNodes[source].mKind == .Sequence)
-			{
-				for (uint32 item = mNodes[source].mFirstChild; item != 0; item = mNodes[item].mNext)
-				{
-					uint32 itemSource = Follow(item);
-					if (mNodes[itemSource].mKind != .Mapping)
-						return .Err(JsonError(.InvalidValue, "A merge key's sequence holds something other than mappings", item));
-					Try!(MergeSource(itemSource, keys, output, ref work, depth));
-				}
-			}
-			else
-				return .Err(JsonError(.InvalidValue, "A merge key's value must be a mapping, an alias of one, or a sequence of them", value));
-		}
-		return .Ok;
 	}
 
-	/// The entries of `source` whose keys are not among `keys` (the merging mapping's explicit ones, and
-	/// those merged before), which they join.
-	Result<void, YamlParseError> MergeSource(uint32 source, YamlKeySet keys, List<(uint32 key, uint32 value, bool merged)> output, ref int work, int depth)
-	{
-		if (mNodes[source].mFlags.HasFlag(.Merge))
-		{
-			let entries = scope List<(uint32 key, uint32 value, bool merged)>();
-			Try!(MergedEntries(source, entries, ref work, depth + 1));
-			for (let entry in entries)
-				Try!(MergeEntry(entry.key, entry.value, source, keys, output, ref work));
-			return .Ok;
-		}
-		for (uint32 key = mNodes[source].mFirstChild; key != 0; key = mNodes[mNodes[key].mNext].mNext)
-		{
-			uint32 value = mNodes[key].mNext;
-			if (value == 0)
-				break;
-			Try!(MergeEntry(key, value, source, keys, output, ref work));
-		}
-		return .Ok;
-	}
-
+	/// An entry of `source`, unless its key is among `keys` (the merging mapping's explicit ones, and
+	/// those merged before), which it joins.
 	Result<void, YamlParseError> MergeEntry(uint32 key, uint32 value, uint32 source, YamlKeySet keys, List<(uint32 key, uint32 value, bool merged)> output, ref int work)
 	{
-		int budget = AliasBudget();
-		if (++work > budget)
-			return .Err(JsonError(.ResourceLimitExceeded, scope $"Merge keys go through more entries than MaxAliasExpansion allows ({budget})", source));
+		Try!(CountMerged(source, ref work));
 		YamlKeyValue keyValue = KeyValue(key);
 		if (keys.IndexOf(keyValue) < 0)
 		{
 			keys.Add(keyValue, key);
 			output.Add((key, value, true));
 		}
+		return .Ok;
+	}
+
+	/// One more of `source`'s entries, or the mapping itself, looked at.
+	[Inline]
+	Result<void, YamlParseError> CountMerged(uint32 source, ref int work)
+	{
+		int budget = AliasBudget();
+		if (++work > budget)
+			return .Err(JsonError(.ResourceLimitExceeded, scope $"Merge keys go through more entries than MaxAliasExpansion allows ({budget})", source));
 		return .Ok;
 	}
 

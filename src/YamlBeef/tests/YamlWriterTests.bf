@@ -230,6 +230,115 @@ static class YamlWriterTests
 		Test.Assert(document.Root["a"][0].Value == "x, y" && document.Root["a"][2].Value == "multi\nline");
 	}
 
+	/// Text that is valid as it is, and that other YAML parsers read as something else.
+	[Test]
+	public static void ForOtherParsers()
+	{
+		// A root block scalar's indentation indicator, which they count from column 0
+		CheckScalar(" a\nb", "\" a\\nb\"");
+		CheckScalar(" a\nb", "\" a\\nb\"", .Literal);
+		CheckScalar("a\n b", "|-\n  a\n   b");
+		YamlWriteOptions wide = .();
+		wide.Indent = 9;
+		CheckDocument("\" a\\nb\"\n", "\" a\\nb\"\n", wide);
+		// (Below the root the indicator is counted from the parent)
+		CheckValue(" a\nb", "k: |2-\n   a\n  b\n");
+		// PyYAML reads `[?e]` as a key
+		CheckDocument("['?e', ':x', '-y']\n", "- ?e\n- :x\n- -y\n");
+		let document = scope YamlDocument();
+		Test.Assert(document.Read("a: 1\n") case .Ok);
+		let sequence = document.Root["a"].SetSequence().SetCollectionStyle(.Flow);
+		sequence.Add().SetScalar("?e");
+		sequence.Add().SetScalar(":x");
+		sequence.Add().SetScalar("-y");
+		let output = scope String();
+		let writer = scope YamlWriter(output);
+		writer.StartDocument();
+		document.[Friend]WriteNode(writer, sequence.[Friend]mId, true);
+		writer.EndDocument();
+		Test.Assert(writer.Finish() case .Ok);
+		Test.Assert(output == "['?e', ':x', -y]\n");
+	}
+
+	/// A folded scalar's lines break only where the break reads as the space it replaces.
+	[Test]
+	public static void FoldingBesideTabs()
+	{
+		YamlWriteOptions narrow = .();
+		narrow.Width = 10;
+		for (let value in StringView[]("bbbb \tcccc dddd", "bbbb\t cccc dddd", "bbbb cccc\t\tdddd eeee"))
+		{
+			let output = scope String();
+			let writer = scope YamlWriter(output, narrow);
+			writer.StartDocument();
+			writer.StartMapping();
+			writer.Scalar("k");
+			writer.Scalar(value, .Folded);
+			writer.EndMapping();
+			writer.EndDocument();
+			Test.Assert(writer.Finish() case .Ok);
+			let document = scope YamlDocument();
+			Test.Assert(document.Read(output) case .Ok);
+			Test.Assert(document.Root["k"].Value == value);
+		}
+	}
+
+	/// An implicit key is at most 1024 characters long, its escapes and properties too.
+	[Test]
+	public static void LongKeys()
+	{
+		let long = scope String()..Append('\x01', 400);
+		let plain = scope String()..Append('k', 900);
+		for (let key in StringView[](long, plain, "short"))
+		{
+			let output = scope String();
+			let writer = scope YamlWriter(output);
+			writer.StartDocument();
+			writer.StartMapping();
+			writer.Scalar(key, .Auto, scope String()..Append('a', 200));
+			writer.Scalar("v");
+			writer.EndMapping();
+			writer.EndDocument();
+			Test.Assert(writer.Finish() case .Ok);
+			Test.Assert(output.StartsWith('?') == (key != "short"));
+			let document = scope YamlDocument();
+			Test.Assert(document.Read(output) case .Ok);
+			Test.Assert(document.Root[key].Value == "v");
+		}
+	}
+
+	/// A document read under YAML 1.1 for its directive says so when it is written, or `yes`, `010` and `1:20`
+	/// would be strings and another number.
+	[Test]
+	public static void Yaml11Directive()
+	{
+		CheckDocument("%YAML 1.1\n---\n- yes\n- 010\n- 1:20\n- 'no'\n", "%YAML 1.1\n---\n- yes\n- 010\n- 1:20\n- 'no'\n");
+		CheckDocument("%YAML 1.2\n---\na: 1\n", "a: 1\n");
+		YamlWriteOptions options = .();
+		options.VersionDirective = true;
+		CheckDocument("%YAML 1.1\n---\n- yes\n", "%YAML 1.1\n---\n- yes\n", options);
+		let stream = scope YamlStream();
+		Test.Assert(stream.Read("a: yes\n...\n%YAML 1.1\n---\na: yes\n---\na: yes\n") case .Ok);
+		let output = scope String();
+		Test.Assert(stream.Write(output) case .Ok);
+		// (The string `yes` is quoted: a YAML 1.1 reader takes it for true)
+		Test.Assert(output == "a: 'yes'\n...\n%YAML 1.1\n---\na: yes\n---\na: 'yes'\n");
+		Test.Assert(stream.Read(output) case .Ok);
+		Test.Assert(stream[0].Root["a"].Type == .String && stream[1].Root["a"].Type == .Bool && stream[2].Root["a"].Type == .String);
+	}
+
+	[Test]
+	public static void AnchorsAndTags()
+	{
+		// NEL, LS and PS are characters of a name in YAML 1.2
+		CheckDocument("- &a\u{85}b\u{2028} x\n- *a\u{85}b\u{2028}\n", "- &a\u{85}b\u{2028} x\n- *a\u{85}b\u{2028}\n");
+		// Only a `%TAG` prefix can make a tag that is not a URI: it cannot be written without it
+		let document = scope YamlDocument();
+		Test.Assert(document.Read("%TAG !e! a\n---\n!e!b c\n") case .Ok);
+		let output = scope String();
+		Test.Assert(document.Write(output) case .Err(let error) && error.mKind == .InvalidValue && StringView(error.mMessage).StartsWith("A tag must be"));
+	}
+
 	[Test]
 	public static void Misuse()
 	{

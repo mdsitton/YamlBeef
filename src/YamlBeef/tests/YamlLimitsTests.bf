@@ -202,6 +202,103 @@ static class YamlLimitsTests
 		return output;
 	}
 
+	/// A directive cut off at the end of the input: what comes after the input in memory is not looked at.
+	[Test]
+	public static void DirectivesCutOff()
+	{
+		for (let cut in StringView[]("%YAML", "%TAG", "%TAG ", "%TAG !a!", "%YAML 1"))
+		{
+			let first = scope String();
+			for (let after in StringView[](" 1.2\n---\nx", "x", "\n---\nx", ".2\n--- x"))
+			{
+				let text = scope String()..Append(cut)..Append(after);
+				let reader = scope YamlReader(StringView(text, 0, cut.Length));
+				Test.Assert(FirstError(reader, var error));
+				let message = scope String()..AppendF("{}:{} {}", error.mLine, error.mColumn, error.mMessage);
+				if (first.IsEmpty)
+					first.Set(message);
+				Test.Assert(message == first);
+			}
+		}
+	}
+
+	/// A stream that fails after some bytes.
+	class FailingStream : YamlTestStream
+	{
+		int mLeft;
+
+		public this(StringView text, int chunk, int bytes) : base(text, chunk)
+		{
+			mLeft = bytes;
+		}
+
+		public override Result<int> TryRead(Span<uint8> data)
+		{
+			if (mLeft == 0)
+				return .Err;
+			let read = Try!(base.TryRead(.(data.Ptr, Math.Min(data.Length, mLeft))));
+			mLeft -= read;
+			return read;
+		}
+	}
+
+	/// The input's own error, also when it comes inside a character; and where errors found in a complete
+	/// collection are, which a stream has no text to look for in.
+	[Test]
+	public static void StreamErrors()
+	{
+		YamlReadConfig config = .();
+		config.StreamBufferBytes = 16;
+		StringView text = "a: \u{1F600}\u{1F600}\u{1F600}\u{1F600}\u{1F600}\n";
+		for (int bytes < text.Length)
+		{
+			let reader = scope YamlReader();
+			reader.Reset(scope FailingStream(text, 5, bytes), config);
+			Test.Assert(FirstError(reader, var error));
+			Test.Assert(error.mKind == .IoError);
+		}
+		for (let input in StringView[]("a:\n  b: !!omap [{x: 1}, {x: 2}]\n", "a:\n  b: !!seq {x: 1}\n", "a:\n  b:\n    <<: 1\n"))
+		{
+			let document = scope YamlDocument();
+			Test.Assert(document.Read(input) case .Err(let fromText));
+			Test.Assert(document.Read(scope YamlTestStream(input, 3), config) case .Err(let fromStream));
+			Test.Assert(fromStream.mKind == fromText.mKind && fromStream.mLine > 0);
+		}
+	}
+
+	/// Merges of merges: as many as there are, without the stack; a real cycle is found; and mappings without
+	/// entries merged 2^40 times are too much work.
+	[Test]
+	public static void MergeChains()
+	{
+		let document = scope YamlDocument();
+		let text = scope String();
+		YamlReadConfig config = .();
+		for (int depth in int[](130, 2000))
+		{
+			text.Set("- &a0 {first: 0}\n");
+			for (int i = 1; i <= depth; i++)
+				text.AppendF("- &a{0} {{<<: *a{1}, k{0}: {0}}}\n", i, i - 1);
+			// (The entries looked at grow with the square of it: the second is over the default budget)
+			config.MaxAliasExpansion = depth > 130 ? -1 : 0;
+			Test.Assert(document.Read(text, config) case .Ok);
+			let last = document.Root[depth];
+			Test.Assert(last["first"].Value == "0" && last["k1"].Value == "1" && last[scope $"k{depth}"].IsValid);
+		}
+
+		Test.Assert(document.Read("- &a {<<: {<<: {<<: *a}, x: 1}}\n") case .Ok);
+		Test.Assert(!document.Root[0]["y"].IsValid);
+		Test.Assert(document.WriteJson(scope .()) case .Err(let cycle) && cycle.mKind == .CyclicAlias);
+
+		text.Set("- &a0 {}\n");
+		for (int i = 1; i <= 40; i++)
+			text.AppendF("- &a{0} {{<<: [*a{1}, *a{1}]}}\n", i, i - 1);
+		config.MaxAliasExpansion = 100000;
+		Test.Assert(document.Read(text, config) case .Ok);
+		Test.Assert(!document.Root[40]["x"].IsValid);
+		Test.Assert(document.WriteJson(scope .()) case .Err(let work) && work.mKind == .ResourceLimitExceeded);
+	}
+
 	/// Integers whose conversion to decimal takes quadratic time: limited where the digits are needed.
 	[Test]
 	public static void RadixDigits()
@@ -353,6 +450,23 @@ static class YamlLimitsTests
 					if (document.Root[0].Value != words)
 						return;
 				}
+				// An edited document, whose block scalar has something after it to settle
+				YamlReadConfig config = .();
+				config.PreserveStyle = true;
+				let lines = scope String()..Append("a: 1 # c\nb: 2\nc: '")..Append(digits)..Append("' # d\n");
+				if (document.Read(lines, config) case .Err)
+					return;
+				document.Root["a"].SetScalar(words, .Literal);
+				document.Root["b"].SetScalar(words);
+				document.Root["c"].SetComment(digits);
+				document.Root.RemoveKey("b");
+				let edited = scope String();
+				if (document.Write(edited) case .Err)
+					return;
+				if (document.Read(edited, config) case .Err)
+					return;
+				if (document.Root["a"].Value != words || document.Root["c"].Value != digits)
+					return;
 				ok = true;
 			}, 512 * 1024);
 		thread.Start(false);

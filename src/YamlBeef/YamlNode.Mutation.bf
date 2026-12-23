@@ -53,7 +53,14 @@ extension YamlDocument
 		while (mNodes[id].mFirstChild != 0)
 			YamlTree.RemoveSubtree(mNodes.Ptr, mNodes[id].mFirstChild);
 		if (anchors)
-			ReviveAliases();
+			AnchorsGone();
+	}
+
+	/// Nodes with anchors were removed.
+	void AnchorsGone()
+	{
+		mLeaveOutDropped = true;
+		ReviveAliases();
 	}
 
 	/// Whether a node of the subtree at `top` (or below it only) has an anchor.
@@ -68,9 +75,10 @@ extension YamlDocument
 		return false;
 	}
 
-	/// Aliases to removed nodes (a duplicate key's dropped entry, an edit's removal): the first, in
-	/// document order, becomes a copy of its node with the anchor, and the later ones refer to the copy.
-	internal void ReviveAliases()
+	/// Aliases to removed nodes (a duplicate key's dropped entry, an edit's removal), or to `unanchored`: the
+	/// first, in document order, becomes a copy of its node with the anchor, and the later ones refer to the
+	/// copy.
+	internal void ReviveAliases(uint32 unanchored = 0)
 	{
 		if (mRoot == 0)
 			return;
@@ -80,31 +88,216 @@ extension YamlDocument
 		for (uint32 id = mRoot; id != 0; id = YamlTree.NextPreorder(mNodes.Ptr, mRoot, id, true))
 		{
 			uint32 target = mNodes[id].mTarget;
-			if (mNodes[id].mKind != .Alias || !mNodes[target].IsRemoved)
+			if (mNodes[id].mKind != .Alias || !(mNodes[target].IsRemoved || (unanchored != 0 && target == unanchored)))
 				continue;
 			if (copies == null)
 				copies = new .();
 			if (copies.TryGetValue(target, let copy))
 			{
-				mNodes[id].mTarget = copy;
-				if (mNodes[id].mAnchor != mNodes[copy].mAnchor)
-				{
-					mNodes[id].mAnchor = mNodes[copy].mAnchor;
-					MarkChanged(id, .Changed);
-				}
+				Retarget(id, copy);
 				continue;
 			}
 			uint32 name = mNodes[id].mAnchor;
 			CopyNode(id, target, copies);
 			if (mNodes[id].mAnchor == 0)
 				mNodes[id].mAnchor = name;
-			for (uint32 from = YamlTree.NextPreorder(mNodes.Ptr, target, target, true); from != 0; from = YamlTree.NextPreorder(mNodes.Ptr, target, from, true))
+			uint32 from = YamlTree.NextPreorder(mNodes.Ptr, target, target, true);
+			while (from != 0)
 			{
-				uint32 node = NewNode(mNodes[from].mKind);
-				CopyNode(node, from, copies);
+				uint32 node;
+				bool copied = copies.TryGetValue(from, var earlier);
+				if (!copied && mNodes[from].mAnchor != 0 && mNodes[from].mKind != .Alias && !mNodes[from].IsRemoved)
+				{
+					// (Its anchor stays with it)
+					copied = true;
+					earlier = from;
+				}
+				if (copied)
+				{
+					// A node inside it that an alias before this one revived: an alias to that copy, so that
+					// nothing is copied twice (a hundred anchors inside one another would be, a hundred times)
+					node = NewNode(.Alias);
+					mNodes[node].mTarget = earlier;
+					mNodes[node].mAnchor = mNodes[earlier].mAnchor;
+				}
+				else
+				{
+					node = NewNode(mNodes[from].mKind);
+					CopyNode(node, from, copies);
+				}
 				Append(copies[mNodes[from].mParent], node);
+				from = YamlTree.NextPreorder(mNodes.Ptr, target, from, !copied);
 			}
 		}
+	}
+
+	/// Makes the alias `id` refer to `target`, by its anchor's name.
+	void Retarget(uint32 id, uint32 target)
+	{
+		ref YamlNodeRecord record = ref mNodes[id];
+		record.mTarget = target;
+		if (record.mAnchor != mNodes[target].mAnchor)
+		{
+			record.mAnchor = mNodes[target].mAnchor;
+			MarkChanged(id, .Changed);
+		}
+	}
+
+	/// The aliases of `target` appended to `output`, in document order.
+	void AliasesOf(uint32 target, List<uint32> output)
+	{
+		if (mRoot == 0)
+			return;
+		for (uint32 id = mRoot; id != 0; id = YamlTree.NextPreorder(mNodes.Ptr, mRoot, id, true))
+		{
+			if (mNodes[id].mKind == .Alias && mNodes[id].mTarget == target)
+				output.Add(id);
+		}
+	}
+
+	/// Whether `first` comes before `second` in the document, neither inside the other: only then can the
+	/// second be an alias of the first.
+	bool ComesBefore(uint32 first, uint32 second)
+	{
+		// (Nodes that were read are numbered in document order, and none is moved)
+		if (!mNodes[first].mFlags.HasFlag(.New) && !mNodes[second].mFlags.HasFlag(.New))
+			return first < second;
+		uint32 a = first;
+		uint32 b = second;
+		int depthA = 0;
+		for (uint32 p = mNodes[a].mParent; p != 0; p = mNodes[p].mParent)
+			depthA++;
+		int depthB = 0;
+		for (uint32 p = mNodes[b].mParent; p != 0; p = mNodes[p].mParent)
+			depthB++;
+		for (; depthA > depthB; depthA--)
+			a = mNodes[a].mParent;
+		for (; depthB > depthA; depthB--)
+			b = mNodes[b].mParent;
+		if (a == b)
+			return false;
+		while (mNodes[a].mParent != mNodes[b].mParent)
+		{
+			a = mNodes[a].mParent;
+			b = mNodes[b].mParent;
+		}
+		// From the second back and on at once: near siblings are found soon
+		uint32 back = mNodes[b].mPrev;
+		uint32 on = mNodes[b].mNext;
+		while (back != 0 || on != 0)
+		{
+			if (back == a)
+				return true;
+			if (on == a)
+				return false;
+			if (back != 0)
+				back = mNodes[back].mPrev;
+			if (on != 0)
+				on = mNodes[on].mNext;
+		}
+		return false;
+	}
+
+	/// Makes `id` an alias of `target` (YamlNode.SetAlias). @return Whether it can be one.
+	internal bool SetAlias(uint32 id, uint32 target)
+	{
+		// A node that comes later, or that is inside this one, has no anchor before the alias; one this node
+		// is inside does (a cycle)
+		if (mNodes[target].mKind == .Alias || target == id || YamlTree.IsSelfOrAncestor(mNodes.Ptr, id, target) ||
+			!(YamlTree.IsSelfOrAncestor(mNodes.Ptr, target, id) || ComesBefore(target, id)))
+			return false;
+		// Aliases of this node refer to what it is now: the target
+		let aliases = scope List<uint32>();
+		if (mNodes[id].mAnchor != 0 && mNodes[id].mKind != .Alias)
+			AliasesOf(id, aliases);
+		if (mNodes[target].mAnchor == 0 || (mRepeatedAnchors && IsShadowed(target, aliases.IsEmpty ? id : aliases.Back, id)))
+			SetAnchor(target, NewAnchorName(), true);
+		mLeaveOutDropped = true;
+		SetText(id, "", .Plain);
+		ref YamlNodeRecord record = ref mNodes[id];
+		record.mKind = .Alias;
+		record.mAnchor = mNodes[target].mAnchor;
+		record.mTarget = target;
+		record.mTag = 0;
+		for (let alias in aliases)
+		{
+			if (!mNodes[alias].IsRemoved)
+				Retarget(alias, target);
+		}
+		return true;
+	}
+
+	/// Whether a node between `target` and `last` (which comes later), other than `replaced`, has the
+	/// target's anchor name: an alias at `last` would refer to that one.
+	bool IsShadowed(uint32 target, uint32 last, uint32 replaced)
+	{
+		uint32 name = mNodes[target].mAnchor;
+		for (uint32 id = YamlTree.NextPreorder(mNodes.Ptr, mRoot, target, true); id != 0 && id != last; id = YamlTree.NextPreorder(mNodes.Ptr, mRoot, id, id != replaced))
+		{
+			if (mNodes[id].mAnchor == name && mNodes[id].mKind != .Alias && id != replaced)
+				return true;
+		}
+		return false;
+	}
+
+	/// Gives `id` the anchor `name` (0: none; `unused`: no node has it), its aliases with it
+	/// (YamlNode.SetAnchor). @return Whether it can have it.
+	internal bool SetAnchor(uint32 id, uint32 name, bool unused)
+	{
+		uint32 old = mNodes[id].mAnchor;
+		if (old == name)
+			return true;
+		let aliases = scope List<uint32>();
+		if (old != 0)
+			AliasesOf(id, aliases);
+		if (name == 0)
+		{
+			// Without the anchor its aliases are copies of it (the first, with the anchor, and aliases of
+			// that); one inside the node cannot be
+			for (let alias in aliases)
+			{
+				if (YamlTree.IsSelfOrAncestor(mNodes.Ptr, id, alias))
+					return false;
+			}
+		}
+		else if (!unused && HasNamesake(id, name, let aliased))
+		{
+			if (aliased || !aliases.IsEmpty)
+				return false;
+			mRepeatedAnchors = true;
+		}
+		mLeaveOutDropped |= old != 0;
+		mNodes[id].mAnchor = name;
+		MarkProperties(id, false);
+		if (aliases.IsEmpty)
+			return true;
+		if (name == 0)
+		{
+			ReviveAliases(id);
+			return true;
+		}
+		for (let alias in aliases)
+			Retarget(alias, id);
+		return true;
+	}
+
+	/// Whether another node has the anchor `name` (and, `aliased`, aliases): of two nodes of one name, an
+	/// alias refers to the last one before it.
+	bool HasNamesake(uint32 id, uint32 name, out bool aliased)
+	{
+		aliased = false;
+		bool found = false;
+		for (uint32 other = mRoot; other != 0; other = YamlTree.NextPreorder(mNodes.Ptr, mRoot, other, true))
+		{
+			ref YamlNodeRecord record = ref mNodes[other];
+			if (record.mAnchor != name || other == id)
+				continue;
+			if (record.mKind != .Alias)
+				found = true;
+			else if (record.mTarget != id)
+				aliased = true;
+		}
+		return found;
 	}
 
 	/// Makes `id` (an alias or a new node, without children) what `source` is, without its children;
@@ -144,7 +337,12 @@ extension YamlDocument
 		record.mText = text.IsEmpty ? "" : mText.Copy(text).Ptr;
 		record.mLength = (int32)text.Length;
 		record.mStyle = style;
-		record.mFlags &= ~(.Resolved | .Flow);
+		record.mFlags &= ~(.Resolved | .Flow | .Merge | .NotUtf8);
+		if (!YamlWriter.IsValidUtf8(text))
+			record.mFlags |= .NotUtf8;
+		// (A plain `<<` set as a key is a merge key)
+		if (mMergeKeys && record.mParent != 0 && mNodes[record.mParent].mKind == .Mapping && IsKeyNode(id) && IsMergeKey(id))
+			mNodes[record.mParent].mFlags |= .Merge;
 		MarkChanged(id, .Changed);
 	}
 
@@ -162,7 +360,7 @@ extension YamlDocument
 		record.mText = "";
 		record.mLength = 0;
 		record.mStyle = .Plain;
-		record.mFlags &= ~(.Resolved | .Flow);
+		record.mFlags &= ~(.Resolved | .Flow | .Merge | .NotUtf8);
 		// A standard tag of the other kind of collection (`!!seq` on what is now a mapping) goes
 		if (record.mTag != 0)
 		{
@@ -175,16 +373,20 @@ extension YamlDocument
 		MarkChanged(id, .Changed);
 	}
 
-	/// Links `child` (a new node, or a new key and its value) last under `parent`.
+	/// Links `child` (a new node: an item, or a mapping's key and then its value) last under `parent`.
 	internal void Append(uint32 parent, uint32 child)
 	{
 		YamlTree.LinkLast(mNodes.Ptr, parent, child);
+		if (mNodes[parent].mKind == .Mapping && (mNodes[parent].mCount & 1) == 0)
+			mNodes[child].mFlags |= .Value;
 		MarkChanged(parent, .ChildrenChanged);
 	}
 
-	/// Links `child` before or after `sibling`.
-	internal void LinkBeside(uint32 sibling, uint32 child, bool after)
+	/// Links `child` before or after `sibling`; `value`: as a mapping's value.
+	internal void LinkBeside(uint32 sibling, uint32 child, bool after, bool value = false)
 	{
+		if (value)
+			mNodes[child].mFlags |= .Value;
 		if (after)
 			YamlTree.LinkAfter(mNodes.Ptr, sibling, child);
 		else
@@ -203,23 +405,21 @@ extension YamlDocument
 		YamlTree.RemoveSubtree(mNodes.Ptr, first);
 		MarkChanged(parent, .ChildrenChanged);
 		if (anchors)
-			ReviveAliases();
+			AnchorsGone();
 	}
 
-	/// An anchor name no node has (`id001`, ...), for an alias to a node without one.
+	/// The last number NewAnchorName gave.
+	internal int mAnchorNumber;
+	/// Two nodes may have an anchor of the same name (an alias refers to the last one before it).
+	internal bool mRepeatedAnchors;
+
+	/// An anchor name the document has not used (`id001`, ...), for an alias to a node without one.
 	internal uint32 NewAnchorName()
 	{
-		let used = scope HashSet<uint32>();
-		for (int i = 1; i < mNodes.Count; i++)
+		while (true)
 		{
-			if (mNodes[i].mAnchor != 0)
-				used.Add(mNodes[i].mAnchor);
-		}
-		for (int n = 1; ; n++)
-		{
-			let name = scope String()..AppendF("id{:D3}", n);
-			uint32 existing = mNames != null ? mNames.Find(name) : 0;
-			if (existing == 0 || !used.Contains(existing))
+			let name = scope String()..AppendF("id{:D3}", ++mAnchorNumber);
+			if (Names.Find(name) == 0)
 				return Names.Intern(name);
 		}
 	}
@@ -333,32 +533,20 @@ extension YamlNode
 		return this;
 	}
 
-	/// @brief Make the node an alias of `target`, which gets an anchor (`id001`, ...) if it has none. The
-	/// target must come before the alias in the document (YAML defines anchors before their aliases).
-	/// @param target A node of the same document, not an alias.
-	/// @return The node, or an invalid handle if `target` cannot be aliased.
+	/// @brief Make the node an alias of `target`, which gets an anchor (`id001`, ...) if it has none.
+	/// Aliases of this node refer to `target` then too.
+	/// @param target A node of the same document, not an alias, that comes before this one (YAML defines
+	/// anchors before their aliases) or that this one is inside.
+	/// @return The node, or an invalid handle if it cannot be an alias of `target` (nothing changes then).
 	public YamlNode SetAlias(YamlNode target)
 	{
-		if (!IsValid || !target.IsValid || target.mDocument != mDocument || target.Kind == .Alias || target.mId == mId)
+		if (!IsValid || !target.IsValid || target.mDocument != mDocument || !mDocument.SetAlias(mId, target.mId))
 			return default;
-		ref YamlNodeRecord targetRecord = ref mDocument.mNodes[target.mId];
-		if (targetRecord.mAnchor == 0)
-		{
-			targetRecord.mAnchor = mDocument.NewAnchorName();
-			mDocument.MarkChanged(target.mId, .Changed);
-		}
-		uint32 name = mDocument.mNodes[target.mId].mAnchor;
-		mDocument.SetText(mId, "", .Plain);
-		ref YamlNodeRecord record = ref Record;
-		record.mKind = .Alias;
-		record.mAnchor = name;
-		record.mTarget = target.mId;
-		record.mTag = 0;
 		return this;
 	}
 
 	/// @brief Set the node's tag (`tag:yaml.org,2002:str` is written `!!str`); empty removes it.
-	/// @param tag The tag.
+	/// @param tag The tag: a local one (`!name`) or a URI (writing fails for any other).
 	/// @return The node.
 	public YamlNode SetTag(StringView tag)
 	{
@@ -366,19 +554,23 @@ extension YamlNode
 			return this;
 		Record.mTag = tag.IsEmpty ? 0 : mDocument.Names.Intern(tag);
 		Record.mFlags &= ~.Resolved;
-		mDocument.MarkChanged(mId, .Changed);
+		mDocument.MarkProperties(mId, true);
 		return this;
 	}
 
-	/// @brief Set the node's anchor (aliases written later refer to it); empty removes it.
+	/// @brief Set the node's anchor; its aliases refer to it by the new name. Empty removes it: the first
+	/// alias of the node, if there are any, becomes a copy of it with the anchor, for the others.
 	/// @param anchor The anchor name (no white space or flow indicators).
-	/// @return The node.
+	/// @return The node, or an invalid handle if it cannot have the anchor (nothing changes then): another
+	/// node has that name, and one of the two has aliases (which would refer to the wrong one); or it is to
+	/// lose an anchor that an alias inside it refers to.
 	public YamlNode SetAnchor(StringView anchor)
 	{
 		if (!IsValid || Record.mKind == .Alias)
 			return this;
-		Record.mAnchor = anchor.IsEmpty ? 0 : mDocument.Names.Intern(anchor);
-		mDocument.MarkChanged(mId, .Changed);
+		bool unused = anchor.IsEmpty || mDocument.Names.Find(anchor) == 0;
+		if (!mDocument.SetAnchor(mId, anchor.IsEmpty ? 0 : mDocument.Names.Intern(anchor), unused))
+			return default;
 		return this;
 	}
 
@@ -436,16 +628,35 @@ extension YamlNode
 		return .(mDocument, value);
 	}
 
-	/// @brief A mapping's value for the scalar key `key` (as the indexer finds it), or a new entry for
-	/// it.
+	/// @brief A mapping's own value for the scalar key `key`, or a new entry for it: one that the mapping
+	/// only has through a merge key (`<<: *base`) is another mapping's, and the new entry overrides it.
 	/// @param key The key.
 	/// @return The value, or invalid if the node is not a mapping.
 	public YamlNode Set(StringView key)
 	{
-		let existing = this[key];
-		if (existing.IsValid)
-			return existing;
-		return Add(key);
+		uint32 own = OwnEntry(key);
+		return own != 0 ? .(mDocument, mDocument.mNodes[own].mNext) : Add(key);
+	}
+
+	/// The first key of this mapping that is a scalar with the content `key`, merge keys' entries not
+	/// among them; 0 if there is none.
+	uint32 OwnEntry(StringView key)
+	{
+		uint32 mapping = CollectionOf(.Mapping);
+		if (mapping == 0)
+			return 0;
+		uint32 next = 0;
+		for (uint32 id = mDocument.mNodes[mapping].mFirstChild; id != 0; id = next)
+		{
+			uint32 value = mDocument.mNodes[id].mNext;
+			if (value == 0)
+				break;
+			next = mDocument.mNodes[value].mNext;
+			ref YamlNodeRecord record = ref mDocument.mNodes[mDocument.Follow(id)];
+			if (record.mKind == .Scalar && record.Text == key)
+				return id;
+		}
+		return 0;
 	}
 
 	/// The entry this node is in: a sequence item, or a mapping's key and value.
@@ -504,12 +715,12 @@ extension YamlNode
 		if (after)
 		{
 			mDocument.LinkBeside(last, keyId, true);
-			mDocument.LinkBeside(keyId, value, true);
+			mDocument.LinkBeside(keyId, value, true, true);
 		}
 		else
 		{
 			mDocument.LinkBeside(first, keyId, false);
-			mDocument.LinkBeside(first, value, false);
+			mDocument.LinkBeside(first, value, false, true);
 		}
 		return .(mDocument, value);
 	}
@@ -525,13 +736,14 @@ extension YamlNode
 		return true;
 	}
 
-	/// @brief Remove a mapping's entry for the scalar key `key` (the first, as the indexer finds it).
-	/// @param key The key.
+	/// @brief Remove a mapping's own entry for the scalar key `key` (the first): not one it only has
+	/// through a merge key, which is another mapping's.
+	/// @param key The key (`<<` for a merge key).
 	/// @return Whether it was there.
 	public bool RemoveKey(StringView key)
 	{
-		let value = this[key];
-		return value.IsValid && value.Remove();
+		uint32 own = OwnEntry(key);
+		return own != 0 && YamlNode(mDocument, own).Remove();
 	}
 
 	/// @brief Change the key of the mapping entry this node (a key or a value) is in to the string `key`.
@@ -560,25 +772,22 @@ extension YamlNode
 	/// @brief Set the comment lines above this node's entry (`\n` between lines; empty removes them).
 	/// They move and go with the entry.
 	/// @param comment The text, without `#`.
-	/// @return Whether it was set: the document preserves its style, and the text is printable.
+	/// @return Whether it was set: the document preserves its style, the text is printable, and there is a
+	/// place for it. There is none in a flow collection or one written anew (SetMapping, ...), nor above the
+	/// first entry on its collection's line (the `a` of `- a: 1`: set it above the item).
 	public bool SetCommentBefore(StringView comment)
 	{
-		if (!IsValid || !mDocument.PreservesStyle || Record.mParent == 0 || !IsCommentText(comment, true))
-			return false;
-		mDocument.SetComment(mId, true, comment);
-		return true;
+		return IsValid && mDocument.PreservesStyle && Record.mParent != 0 && IsCommentText(comment, true) && mDocument.SetComment(mId, true, comment);
 	}
 
-	/// @brief Set the comment after this node's entry, at the end of its last line (empty removes it). An
-	/// entry that ends in a block scalar (or a multi-line string) has no room for one: it is not written.
+	/// @brief Set the comment after this node's entry, at the end of its last line (empty removes it); one
+	/// that ends in a block scalar has it on the scalar's first line (`a: |- # comment`).
 	/// @param comment The text, one line, without `#`.
-	/// @return Whether it was set: the document preserves its style, and the text is one printable line.
+	/// @return Whether it was set: the document preserves its style, the text is one printable line, and
+	/// there is a place for it (none in a flow collection or one written anew: SetMapping, ...).
 	public bool SetComment(StringView comment)
 	{
-		if (!IsValid || !mDocument.PreservesStyle || Record.mParent == 0 || !IsCommentText(comment, false))
-			return false;
-		mDocument.SetComment(mId, false, comment);
-		return true;
+		return IsValid && mDocument.PreservesStyle && Record.mParent != 0 && IsCommentText(comment, false) && mDocument.SetComment(mId, false, comment);
 	}
 
 	/// Printable text (lines when `lines`) that a comment can hold.

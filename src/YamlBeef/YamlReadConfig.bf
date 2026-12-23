@@ -93,8 +93,13 @@ public struct YamlReadConfig
 	public bool Positions = false;
 
 	/// @brief Documents: keep the source and each node's place in it, so that Write gives the source back
-	/// byte for byte with only the edits written anew (comments, blank lines, quoting, indentation and
-	/// flow layout kept). A Stream is read whole first. UTF-16 and UTF-32 input is written back as UTF-8.
+	/// byte for byte when nothing changed, else with the edits spliced in: what was set, added or given
+	/// another anchor or tag is written anew, the rest stays as it is (comments, blank lines, quoting,
+	/// indentation and flow layout). A collection that becomes another one (SetMapping, SetCollectionStyle,
+	/// its last entry removed) is written anew as a whole, without its comments. Next to an edit, a comment
+	/// or a blank line that would become the text of a block scalar moves or goes, and entries that
+	/// LastWins or FirstWins dropped are left out once their mapping's entries or keys change. The input is
+	/// at most 2 GiB, and a Stream is read whole first. UTF-16 and UTF-32 input is written back as UTF-8.
 	public bool PreserveStyle = false;
 
 	/// @brief Report every error instead of stopping at the first (for editors and linters): after an

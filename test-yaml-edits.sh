@@ -1,8 +1,9 @@
 #!/bin/bash
 # PreserveStyle's edits on real documents: `YamlTester -mutate SEED FILE` reads FILE with PreserveStyle,
-# makes a few edits chosen by SEED (scalars set, entries added, inserted, removed, kinds changed, keys
-# renamed), writes it and reads the output back, which must hold what the edited documents hold. Every
-# valid yaml-test-suite case and every 20th corpus file, with seeds 1 to SEEDS (default 8).
+# makes a few edits chosen by SEED (scalars set in every style, entries added, inserted, removed, kinds
+# and collection styles changed, keys renamed, anchors, tags, aliases, comments), writes it and reads the
+# output back, which must hold what the edited documents hold. Every valid yaml-test-suite case and every
+# 20th corpus file, with seeds 1 to SEEDS (default 8).
 # Usage: bash ./test-yaml-edits.sh      (Debug binary; BIN= for Release; SEEDS=N)
 # Details go to test-yaml-edits.log.
 

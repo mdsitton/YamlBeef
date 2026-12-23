@@ -24,6 +24,41 @@ internal static class YamlChar
 
 	public static uint8[256] sClass = Build();
 
+	/// A verbatim tag's content is a local tag (`!` and more) or a URI with a scheme.
+	public static bool IsVerbatimTag(StringView content)
+	{
+		if (content.IsEmpty)
+			return false;
+		if (content[0] == '!')
+			return content.Length > 1;
+		if (!content[0].IsLetter)
+			return false;
+		for (int i = 1; i < content.Length; i++)
+		{
+			char8 c = content[i];
+			if (c == ':')
+				return true;
+			if (!c.IsLetterOrDigit && c != '+' && c != '.' && c != '-')
+				return false;
+		}
+		return false;
+	}
+
+	/// `text` for a message: a long one cut (between characters), with `...`.
+	public static void AppendShortened(StringView text, String output)
+	{
+		if (text.Length <= 60)
+		{
+			output.Append(text);
+			return;
+		}
+		int cut = 57;
+		while (cut > 0 && ((uint8)text[cut] & 0xC0) == 0x80)
+			cut--;
+		output.Append(text.Substring(0, cut));
+		output.Append("...");
+	}
+
 	static uint8[256] Build()
 	{
 		uint8[256] table = default;

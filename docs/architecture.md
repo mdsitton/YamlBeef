@@ -42,6 +42,7 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 | `YamlError.bf`, `YamlWarning.bf`, `YamlReadConfig.bf` | Error kinds and `YamlParseError`; `YamlWarningKind`, `YamlWarning`; the read config (limits, source name, BOM, stream buffer) |
 | `YamlTestEvents.bf` | The yaml-test-suite's event notation for a reader's event and for a document's or stream's tree (shared by YamlTester and the tests) |
 | `YamlDocument.bf` | `YamlNodeKind`, the node record, `YamlDocument` (reading one document: the composer, anchors, the duplicate-key check, resolution cache), `YamlStream` (every document) |
+| `YamlDocument.Keys.bf` | Keys as values: hashes, big integers' digits, the comparison |
 | `YamlDocument.Json.bf` | `WriteJson`: the iterative walk with alias expansion, the cycle check and the alias budget |
 | `YamlNode.bf` | The `YamlNode` handle (as written, structure, lookups, resolved values), `YamlNodeList`, `YamlEntry`, `YamlEntryList` |
 | `YamlNode.Mutation.bf` | Setters, structure changes and comments on `YamlNode`; new nodes and links on the document's side |
@@ -50,7 +51,8 @@ suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas ar
 | `YamlDocument.Style.bf` | PreserveStyle: node spans, dirty marks, logical ends, removal ranges, comments, the splices |
 | `YamlObjectAttribute.bf` | `[YamlObject]` and the field attributes, `IYamlSerializable`, `IYamlConverter<T>`, `YamlNaming` |
 | `YamlSerializerCodeGen.bf` | `YamlMapping` (FormatCore's `IMappingFormat`) and the generator of YamlRead/YamlWrite |
-| `YamlBind.bf` | What generated code calls: values read from nodes (aliases copied, within the budget), errors with paths, values written |
+| `YamlBind.bf` | What converters and generated code call: values read from nodes (aliases copied, within the budget), errors with paths, values written |
+| `YamlBind.Generated.bf` | The same for generated code: a bool returned, the error kept in the document, objects begun and ended |
 | `YamlSerializer.bf` | The typed API: Read, ReadAll, ReadFile, Write, WriteFile |
 | `YamlDocument.Merge.bf` | Merge keys (`MergedEntries`, `YamlMergedEntries`) and the checks of standard collection tags |
 | `YamlSchema.bf` | `YamlSchema`, `YamlValueType`, `YamlIntKind`; `YamlResolver`: the four schemas' rules |
@@ -59,7 +61,8 @@ Tests are in `src/YamlBeef/tests/`: `YamlEdgeCaseTests` (spec-reference §15's r
 lacks, numbered as there; each input read from memory and through 1-byte stream reads, which must agree),
 `YamlDocumentTests` (values, schemas, duplicate keys, aliases, cycles, the alias budget),
 `YamlLimitsTests` (limits, positions, collect-errors), `YamlWriterTests` (quoting, layout, options),
-`YamlPreserveTests` (edits, comments, streams, handles), `YamlObjectTests` (typed reading and writing),
+`YamlPreserveTests` (edits, comments, streams, handles), `YamlEditTests` (edits that the text around them, or
+another part of the document, could change), `YamlObjectTests` (typed reading and writing),
 `YamlExtrasTests` (merge keys, lenient mode, YAML 1.1 types),
 with `YamlTestUtil`; `tests/codegen` holds the generator's build-time fixtures. `YamlTester/src/` is the CLI
 (`SchemaTest.bf`: the yaml-test-schema check; `MutateTest.bf`: `-mutate`); `test-yaml-suite.sh`,
@@ -195,7 +198,14 @@ the input (a stream's last odd byte) is reported after the step (`mCheckSteps`),
 `MaxDepth` (512 by default) is checked at each collection's start, `MaxDocuments` at each document's,
 `MaxScalarBytes` after the step that produced a scalar (with `mCheckSteps`: no cost when it is off),
 `MaxInputBytes` and `MaxTokenBytes` by the cursors, `MaxNodes` by the document, `MaxAliasExpansion`
-wherever aliases are copied. `YamlReadConfig.Untrusted` is the preset for hostile input (64 MiB, 1 MiB per
+wherever aliases are copied (a scalar counts once more per KiB of its text) and wherever merges are
+applied, `MaxRadixDigits` (4,096) where a hexadecimal, octal or binary integer beyond 64 bits is converted
+to decimal, which takes time in the square of its digits: a key at the read, a value when it is asked for.
+`MaxTypedDepth` (512) bounds the objects of a typed read inside one another, which are on the stack (632
+bytes each in Release, 920 in Debug, for a class of 38 fields). Without any limit set, lengths that do
+not fit 32 bits are errors: a scalar of more than 1 GiB decoded or 2 GiB of input, an input of more than
+2 GiB with PreserveStyle, 1 GiB of JSON output.
+`YamlReadConfig.Untrusted` is the preset for hostile input (64 MiB, 1 MiB per
 construct and scalar, depth 128, 1,000 documents, 1,000,000 nodes, 100,000 nodes through aliases).
 Limit, encoding and I/O errors always stop the read, collected or not.
 
@@ -261,9 +271,12 @@ is the oracle (`test-yaml-schema.sh`).
 ### Duplicate keys
 
 Checked as each key arrives (a scalar or an alias; a collection key is unique by identity), against the
-open mapping's key set: a scan for up to 16 keys, then a hash index. Keys are compared as values
+open mapping's key set: a scan for up to 16 keys, then a hash index (`YamlDocument.Keys.bf`). The hashes
+are seeded per document, so an input cannot be prepared to make them collide. Keys are compared as values
 (`YamlKeyValue`: the resolved type and canonical bits, the text for strings, the tag and text for
-unresolved tags), so `1` and `0x1`, `a` and `"a"`, `~` and an empty key collide (§3.2.1.3). Error (the
+unresolved tags), so `1` and `0x1`, `a` and `"a"`, `~` and an empty key collide (§3.2.1.3). A long text is
+kept once (`OneCopy`), so a long key that aliases repeat is compared by its place. The same sets find the
+entries that merges bring and an `!!omap`'s repeated keys. Error (the
 default) reports the second key; LastWins and FirstWins remove an entry with FormatCore's `RemoveSubtree`
 (and the document's end runs `ReviveAliases` when one was: see Mutation); KeepAll checks nothing. The check happens while the key's event is current, so a stream can still locate
 it.
@@ -313,7 +326,7 @@ style, anchor and tag, Scalar with a requested `YamlWriteStyle`, Alias. It write
 String, with a frame per open collection. A block collection is opened lazily, at its first entry, so
 that an empty one becomes `[]`/`{}`. It also decides the layout then: compact on the line of the parent's
 `- `, `? ` or `: ` when it has no properties (`- - a`, `- k: v`), else on the next line at its indentation.
-Keys are implicit when they can be (one line, at most 1000 bytes, not a block scalar), else `? `;
+Keys are implicit when they can be (one line, at most 1000 bytes with escapes and properties, not a block scalar), else `? `;
 collection keys always use `? `. The first misuse (a node outside a document, a mapping ending after a
 key, an invalid anchor name or UTF-8) is recorded and Finish returns it.
 
@@ -326,6 +339,12 @@ Scalar styles (`Choose`):
 - **Literal** for several lines of safe text without trailing blanks.
 - **Quotes** otherwise: single or double (`YamlWriteOptions.Quotes`). Double quotes escape every
   non-printable character and NEL/LS/PS.
+
+Two rules are for other parsers, not the grammar. A root whose block scalar would need an indentation
+indicator is double-quoted (PyYAML, libyaml, libfyaml and eemeli/yaml count it from another column), and
+`?x` and `:x` are quoted in flow collections (PyYAML reads `[?x]` as a key). A document that a `%YAML 1.1`
+directive had read under YAML 1.1 is written with it: its plain `yes` and `010` mean something else
+without.
 
 A requested style falls back when it cannot hold the value. Block scalars write their chomping from
 the value's final line breaks, an indentation indicator only when the first line starts with a space,
@@ -356,26 +375,51 @@ A document read with `YamlReadConfig.PreserveStyle` keeps its UTF-8 source and, 
 - its range: from its properties to after its last character (EventRecord's mStart/mEnd, set by the
   reader for every event: two stores);
 - where its token starts;
-- flags: Captured, Changed, ChildrenChanged, SubtreeChanged, Empty, Kept.
+- the indicator it follows (`-`, `?` or `:`), found while the node is read, by a scan on from where the
+  source is accounted for. The text is never searched for one later: a value may end in ` ?`;
+- what it was read as (Empty, Block, Kept, Flow, Collection), which a change of the node leaves alone;
+- what changed: Changed, ChildrenChanged, SubtreeChanged, PropertiesChanged, TagChanged, KeysChanged.
 
 Mutations mark nodes, and the dirty bits propagate to the root. `WritePreserving` copies the source and
 splices in, sorted by position:
 
 - **A changed node** is written anew in its range by the writer's fragment mode (`StartFragment`: the
-  column, the parent's indentation, whether a block collection may start on the current line, flow), in
-  its old style when it still fits (`WriteNode` with keepStyles).
+  column, the parent's indentation, whether a block collection may start on the current line, flow, a
+  flow sequence's item), in its old style when it still fits (`WriteNode` with keepStyles). It stays on
+  its line when comments are between it and its indicator (`AfterIndicator`).
+- **A changed anchor or tag** alone (`ReplaceProperties`) is written in the place of the old ones, so a
+  collection keeps its text. New ones go right before a scalar or a flow collection, after the
+  indicator of a block collection on lines of its own (`a: &x`), or on a line before one that starts on
+  its parent's line (`- &x`) or is the root. Tags are verbatim in a document whose `%TAG` directives
+  give `!` or `!!` another prefix.
 - **Added entries** go after the read entry before them, with its column (`- ` or `key: `), or before the
   first read one.
 - **Removed entries** leave out their lines, with the own-line comments right above them (recorded at
-  removal, while their neighbors are known). A flow entry goes with its comma.
-- **Comments set** replace the source's.
+  removal, while their neighbors are known). A flow entry goes with its comma. When the first entries of a
+  collection on its parent's line go (`- a: 1`), the next one moves up to it, with the comments above it.
+- **Entries that duplicate keys dropped** (LastWins, FirstWins) are still in the source. Their ranges are
+  recorded too, and left out once the entries or keys of their mapping change, or an anchor goes: a
+  removed key would have its dropped value again.
+- **Comments set** replace the source's. An entry that ends where the one around it does shares its
+  comment (`LastEntryIn`), and one that ends in a block scalar has it on the scalar's first line.
 
-Ties at one position are ordered by a rank: a key before a value written after it; additions after
-the entry before them (deeper collections first) but before the next entry's edits.
+Ties at one position are ordered by a rank: a collection's own properties, then additions after the entry
+before (deeper collections first), then comments, then the next entry's edits; and a key before a value
+written after it.
+
+**After a block scalar** (`SettleBlockEnds`, a last pass over the output when one was written, or an entry
+after one was removed), what follows it would be its text. A comment on its last line goes to its first,
+blank lines lose their spaces (and go when it keeps them, `|+`), a deeper comment is indented as the
+entry is.
+
+Edits take time in proportion to what they touch: a mapping's values carry a flag (a key is not counted
+from the first), the last line found is remembered (`LineStartOf`, for documents of one line), and read
+nodes are in document order by their ID.
 
 A YamlStream's documents tile its source (each to where the next starts: after `...`), so a stream
 written unchanged is its source byte for byte. That includes BOMs, CRLF, comments, blank lines,
-indentation and flow layout.
+indentation and flow layout. A document that no longer has its part (`CreateRoot`) is written normalized
+in its place, with `---` and `...` where its neighbors need them.
 
 The hard part is where nodes end, since empty nodes have no text: the reader reports them at the next
 token, possibly lines later. `SubtreeEnd` gives each node's logical end:
@@ -389,12 +433,15 @@ token, possibly lines later. `SubtreeEnd` gives each node's logical end:
 
 A node's end is settled before its children are removed (`SettleEnd`).
 
-`test-yaml-edits.sh` drives this with `YamlTester -mutate SEED FILE`: random edits (set, add, insert,
-remove, change kind, rename, comments), written, read back and compared with the edited document. It
-runs on every valid suite case and a corpus sample. The cases it found are why `SubtreeEnd`,
-`IndicatorBefore` (it skips a comment line to find a `-`), the ranks and the flow-pair rule (`[a: b]`
-holds one entry: written as `{...}` when entries are added) look the way they do. It also found a
-reader bug, a quote inside a plain scalar in a flow key (`{ it's: a }: b`, E167).
+`test-yaml-edits.sh` drives this with `YamlTester -mutate SEED FILE`: random edits (set in every style, add,
+insert, remove, change kind and collection style, rename, anchors, tags, aliases, comments; duplicate keys
+kept or dropped), written, read back and compared with the edited document. It runs on every valid suite
+case and a corpus sample. The cases it found are why `SubtreeEnd`, the ranks and the flow-pair rule
+(`[a: b]` holds one entry: written as `{...}` when entries are added) look the way they do. It also found
+a reader bug, a quote inside a plain scalar in a flow key (`{ it's: a }: b`, E167). The same edits on
+mutated inputs (an audit's fuzzer, 2026-12: about 30 million runs, not in the repository) found the rarer
+cases: explicit keys without a `:`, empty keys, `---` in a flow collection, comments in scalars' text.
+`YamlEditTests` has one of each kind.
 
 ### Mutation
 
@@ -403,12 +450,17 @@ reader bug, a quote inside a plain scalar in a flow key (`{ it's: a }: b`, E167)
 - `SetString` keeps the node's quotes, or picks plain when that stays a string;
 - `SetInt`, `SetDouble` (`1.0`, `1.0e+21`: floats under Core and 1.1), `SetBool`, `SetNull`;
 - `SetScalar` (text and style as given), `SetMapping`, `SetSequence`;
-- `SetAlias` (giving the target an `idNNN` anchor);
-- `SetTag`, `SetAnchor`, `SetCollectionStyle`.
+- `SetAlias` (giving the target an `idNNN` anchor when it has none, or one that another node between them
+  has too). The target must come before the node or be around it; anything else is refused. Aliases of
+  the node itself refer to the target then;
+- `SetAnchor`: the node's aliases take the new name; without one the first of them becomes a copy. A name
+  that would make an alias refer to another node is refused;
+- `SetTag`, `SetCollectionStyle`.
 
 Structure:
 
-- `Add()` and `Add(key)`, `Set(key)`;
+- `Add()` and `Add(key)`; `Set(key)` and `RemoveKey` for the mapping's own entries (one that it merges is
+  another mapping's: `Set` adds an entry that overrides it);
 - `InsertBefore`/`InsertAfter` (items, or entries by key);
 - `Remove`, `RemoveKey`, `Rename`;
 - `KeyNode`, `ValueNode`;
@@ -419,7 +471,8 @@ document's generation, so a read or Clear invalidates them. A removal that takes
 (an edit, or a duplicate key's dropped entry) runs `ReviveAliases`: a preorder walk in which the first
 alias to a removed node becomes a copy of it (the alias node's ID kept, its anchor carried, aliases
 inside the copy retargeted) and later aliases refer to the copy, so the output reads back with the same
-data. Comments (PreserveStyle only):
+data. A node inside it that was copied already becomes an alias of that copy, so nothing is copied twice,
+and `MaxNodes` counts the copies of a read. Comments (PreserveStyle only):
 `TryGetCommentBefore`/`SetCommentBefore` for the own-line comments above an entry, and
 `TryGetComment`/`SetComment` for the comment at the end of the line where it ends.
 
@@ -441,7 +494,13 @@ toy format does. Their shapes:
 - **YamlRead** is one pass over the mapping's entries with a `switch` on the key (no lookup per field).
   A `_seen` flag per required field gives MissingValue after the pass; Strict sends unknown keys to
   UnknownKey. Values go through `YamlBind`.
-- **YamlWrite** writes events, `null` for nulls (OmitNulls leaves those fields out).
+- **YamlRead's calls** return a bool and keep the error in the document (`YamlBind.Generated.bf`), and one
+  way out ends the object and adds its part of the path. A `Result<T, YamlParseError>` per field, each
+  with its message buffer, took 9 to 14 KB of stack per object; it is under 1 KB now.
+- **YamlWrite** writes events, `null` for nulls (OmitNulls leaves those fields out). A value that would not
+  read back (an enum value without a case, a YamlTimestamp never set) is an InvalidValue error.
+- **YamlRelease**, for structs, deletes what a read made in one (a struct has no destructor). Reads call it
+  for the List items, Dictionary values and `T?` they replace, and when an item fails.
 
 Reading goes through a YamlDocument, not events, so the document's rules hold:
 
@@ -497,10 +556,12 @@ entries per open merged mapping) and typed reads (`YamlBind.Entries`) use:
 - the mapping's own entries in order, each `<<` replaced by the entries it brings;
 - explicit keys win wherever they are; among merged ones, earlier sources win;
 - keys compare as values (as the duplicate check does);
-- nested merges apply;
+- nested merges apply, however many (the mappings being merged are on a list, not the stack);
 - a mapping that merges itself is CyclicAlias.
 
-Merged pairs count against the alias budget in JSON output and typed reads.
+Every entry and mapping it goes through counts against the alias budget, the ones that are overridden
+too: a mapping that merges two that merge two each... has few entries and takes 2^depth steps to find. A
+lookup that would take more finds nothing; JSON output and typed reads say ResourceLimitExceeded.
 
 ### Lenient mode
 

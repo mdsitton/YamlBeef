@@ -102,7 +102,7 @@ extension YamlReaderCore<TCursor>
 			}
 			StringView content = .(mData + contentStart, mPos - contentStart);
 			mPos++;
-			if (!IsVerbatimTag(content))
+			if (!YamlChar.IsVerbatimTag(content))
 				return .Err(Fail(.InvalidTag, "A verbatim tag must be a local tag (`!name`) or a URI (`scheme:...`)", start, mPos - start));
 			return AppendUriDecoded(contentStart, mPos - 1, mText, start);
 		}
@@ -159,25 +159,5 @@ extension YamlReaderCore<TCursor>
 		if (Utf8.FindInvalid<YamlText>(output.Ptr, outputStart, output.Length, message, let kind, let length) >= 0)
 			return .Err(Fail(.InvalidTag, "The tag's `%` escapes do not decode to UTF-8 text", start, to - start));
 		return .Ok;
-	}
-
-	/// A verbatim tag's content is a local tag (`!` and more) or a URI with a scheme.
-	static bool IsVerbatimTag(StringView content)
-	{
-		if (content.IsEmpty)
-			return false;
-		if (content[0] == '!')
-			return content.Length > 1;
-		if (!content[0].IsLetter)
-			return false;
-		for (int i = 1; i < content.Length; i++)
-		{
-			char8 c = content[i];
-			if (c == ':')
-				return true;
-			if (!c.IsLetterOrDigit && c != '+' && c != '.' && c != '-')
-				return false;
-		}
-		return false;
 	}
 }

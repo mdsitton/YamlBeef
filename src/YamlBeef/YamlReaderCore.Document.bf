@@ -64,6 +64,9 @@ extension YamlReaderCore<TCursor>
 		return ((int)id - 1) * 2;
 	}
 
+	/// Whether a directive declares `!` or `!!`.
+	internal bool OwnsHandles => !mTagHandles.IsEmpty && (FindTagHandle("!") >= 0 || FindTagHandle("!!") >= 0);
+
 	/// The prefix a `%TAG` directive of the current document gives `handle`, or the default of `!` and
 	/// `!!`. @return False when the handle is not declared.
 	bool TryGetTagPrefix(StringView handle, out StringView prefix)
@@ -102,6 +105,7 @@ extension YamlReaderCore<TCursor>
 				mError.SetSource(mConfig.SourceName);
 			return .Err(default);
 		}
+		CheckWindow();
 		AddEvent(.StreamStart, mPos);
 		mStack.Back.mState = .DocumentStart;
 		return .Ok;
@@ -293,7 +297,11 @@ extension YamlReaderCore<TCursor>
 			return .Err(Fail(.InvalidDirective, "A document can have only one %YAML directive", start));
 		mYamlDirective = true;
 		if (!SkipBlanks())
+		{
+			if (!Avail(mPos))
+				return .Err(Fail(.InvalidDirective, "Expected a version (`1.2`) after %YAML, found the end of the input", mPos));
 			return .Err(Unexpected(.InvalidDirective, "a version (`1.2`) after %YAML"));
+		}
 		int versionStart = mPos;
 		if (!ReadDigits(let major) || !Avail(mPos) || mData[mPos] != '.')
 			return .Err(Fail(.InvalidDirective, "Expected a version (`1.2`) after %YAML", versionStart));
@@ -320,7 +328,7 @@ extension YamlReaderCore<TCursor>
 
 	Result<void, YamlFailure> ParseTagDirective(int start)
 	{
-		if (!SkipBlanks() || mData[mPos] != '!')
+		if (!SkipBlanks() || !Avail(mPos) || mData[mPos] != '!')
 			return .Err(Fail(.InvalidDirective, "Expected a tag handle (`!`, `!!` or `!name!`) after %TAG", mPos));
 		int handleStart = mPos;
 		mPos++;

@@ -22,11 +22,13 @@ extension YamlDocument
 	/// @brief Append the document as YAML, normalized: block collections (empty ones `[]` and `{}`),
 	/// scalars that resolve to a null, boolean or number written as they were (`0x1F` stays `0x1F`),
 	/// strings written plain when that reads back as the same string, else as a literal block (several
-	/// lines) or quoted; tags, anchors and aliases as read. Reading the output gives the same data.
+	/// lines) or quoted; tags, anchors and aliases as read. Reading the output with the same config gives the
+	/// same data: a document that was read under YAML 1.1 for its `%YAML 1.1` directive has it written.
 	/// A document with no root writes nothing.
 	/// @param output The string to append to.
 	/// @param options The layout.
-	/// @return .Ok, or the writer's error (the output then holds what was written before).
+	/// @return .Ok, or the writer's error (the output then holds what was written before): text that is not
+	/// UTF-8, an anchor name or a tag that YAML has no form for.
 	public Result<void, YamlParseError> Write(String output, YamlWriteOptions options)
 	{
 		let writer = scope YamlWriter(output, options);
@@ -34,12 +36,16 @@ extension YamlDocument
 		return writer.Finish();
 	}
 
-	/// The document's events into `writer` (nothing for a document with no root).
-	internal void WriteTo(YamlWriter writer)
+	/// The document's events into `writer` (nothing for a document with no root). One that a `%YAML 1.1`
+	/// directive had read under YAML 1.1 keeps it: its plain `yes`, `010` or `1:20` are not that without.
+	internal void WriteTo(YamlWriter writer, bool explicitStart = false)
 	{
 		if (mRoot == 0)
 			return;
-		writer.StartDocument();
+		if (mSchema == .Yaml11 && mVersionMajor == 1 && mVersionMinor == 1)
+			writer.StartDocument(explicitStart, "%YAML 1.1");
+		else
+			writer.StartDocument(explicitStart);
 		WriteNode(writer, mRoot);
 		writer.EndDocument();
 	}
@@ -115,7 +121,8 @@ extension YamlDocument
 extension YamlStream
 {
 	/// @brief Append every document as YAML: read with YamlReadConfig.PreserveStyle, the source with each
-	/// document's edits spliced in (byte for byte when unchanged); otherwise normalized.
+	/// document's edits spliced in (byte for byte when unchanged), a document without its source any more
+	/// (YamlDocument.CreateRoot) normalized in its place; otherwise normalized.
 	/// @param output The string to append to.
 	/// @return .Ok, or the writer's error.
 	public Result<void, YamlParseError> Write(String output)
@@ -125,11 +132,38 @@ extension YamlStream
 			// (A stream of no documents is its comments and blank lines)
 			if (mDocuments.IsEmpty)
 				output.Append(mPreserveText);
+			int start = output.Length;
+			bool anew = false;
 			for (let document in mDocuments)
-				Try!(document.WritePreserving(output));
+			{
+				if (document.PreservesStyle)
+				{
+					if (anew && output.Length > start && !document.StartsWithMarker)
+					{
+						// (Its part of the source starts after the `...` of the document before it)
+						EndLine(output, start);
+						output.Append("...");
+					}
+					Try!(document.WritePreserving(output));
+					anew = false;
+					continue;
+				}
+				// One whose source is gone (CreateRoot, or read again on its own): written anew
+				EndLine(output, start);
+				let writer = scope YamlWriter(output);
+				document.WriteTo(writer, output.Length > start);
+				Try!(writer.Finish());
+				anew = true;
+			}
 			return .Ok;
 		}
 		return Write(output, YamlWriteOptions());
+	}
+
+	static void EndLine(String output, int start)
+	{
+		if (output.Length > start && !output.EndsWith('\n'))
+			output.Append('\n');
 	}
 
 	/// @brief Append every document as YAML, normalized (see YamlDocument.Write); the second and later

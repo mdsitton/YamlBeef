@@ -165,6 +165,9 @@ public class YamlReader
 	/// directive (`%YAML 1.1`: 1).
 	public int VersionMinor => mStreaming ? mStream.mVersionMinor : mBytes.mVersionMinor;
 
+	/// Whether a `%TAG` directive of the current document gives `!` or `!!` a prefix of its own.
+	internal bool OwnsHandles => mStreaming ? mStream.OwnsHandles : mBytes.OwnsHandles;
+
 	/// The config the reader was last reset with.
 	internal YamlReadConfig Config => mStreaming ? mStream.[Friend]mConfig : mBytes.[Friend]mConfig;
 

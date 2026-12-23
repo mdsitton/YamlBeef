@@ -87,7 +87,7 @@ extension YamlReaderCore<TCursor>
 				contentEnd = p;
 			}
 			if (valueStart >= 0)
-				mText.Append(mData + mPos, contentEnd - mPos);
+				Try!(AppendRun(mPos, contentEnd));
 			mPos = contentEnd;
 			if (singleLine || !Avail(p) || !IsBreak(mData[p]))
 				break;
@@ -136,7 +136,7 @@ extension YamlReaderCore<TCursor>
 			if (valueStart < 0)
 			{
 				valueStart = mText.Length;
-				mText.Append(mData + start, mPos - start);
+				Try!(AppendRun(start, mPos));
 			}
 			if (breaks == 0)
 				mText.Append(' ');
@@ -222,7 +222,7 @@ extension YamlReaderCore<TCursor>
 				mPos += Try!(CheckChar(mPos, true));
 		}
 		int valueStart = mText.Length;
-		mText.Append(mData + start + 1, mPos - start - 1);
+		Try!(AppendRun(start + 1, mPos));
 		// mText's length without the raw blanks at its end: what a line break keeps
 		int kept = valueStart + mText.Length - valueStart;
 		while (kept > valueStart && IsBlank(mText[kept - 1]))
@@ -234,7 +234,7 @@ extension YamlReaderCore<TCursor>
 				mPos++;
 			if (mPos > runStart)
 			{
-				mText.Append(mData + runStart, mPos - runStart);
+				Try!(AppendRun(runStart, mPos));
 				kept = mText.Length;
 			}
 			if (!Avail(mPos))
@@ -311,7 +311,7 @@ extension YamlReaderCore<TCursor>
 				mPos += Try!(CheckChar(mPos, true));
 		}
 		int valueStart = mText.Length;
-		mText.Append(mData + start + 1, mPos - start - 1);
+		Try!(AppendRun(start + 1, mPos));
 		int kept = mText.Length;
 		while (kept > valueStart && IsBlank(mText[kept - 1]))
 			kept--;
@@ -322,7 +322,7 @@ extension YamlReaderCore<TCursor>
 				mPos++;
 			if (mPos > runStart)
 			{
-				mText.Append(mData + runStart, mPos - runStart);
+				Try!(AppendRun(runStart, mPos));
 				kept = mText.Length;
 			}
 			if (!Avail(mPos))
@@ -568,7 +568,7 @@ extension YamlReaderCore<TCursor>
 					break;
 				mPos += Try!(CheckChar(mPos, false));
 			}
-			mText.Append(mData + lineStart, mPos - lineStart);
+			Try!(AppendRun(lineStart, mPos));
 			contentEnd = mPos;
 			if (!Avail(mPos))
 			{

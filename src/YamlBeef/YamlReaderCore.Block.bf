@@ -243,6 +243,18 @@ extension YamlReaderCore<TCursor>
 			if (q == p)
 				return false;
 			// A blank before the quote: properties (`&a 'x'`, `!t "x"`) leave it at a node's start
+			if (before == '>')
+			{
+				// A verbatim tag (`!<tag:yaml.org,2002:str>`) may hold flow indicators
+				int open = q - 1;
+				while (open > start && mData[open] != '<' && !IsBlank(mData[open]))
+					open--;
+				if (open > start && mData[open] == '<' && mData[open - 1] == '!')
+				{
+					q = open - 1;
+					continue;
+				}
+			}
 			int token = q - 1;
 			while (token > start && !IsBlank(mData[token - 1]) && !IsFlowIndicator(mData[token - 1]))
 				token--;

@@ -286,6 +286,8 @@ extension YamlDocument
 	Result<void, YamlParseError> AppendJsonString(uint32 id, String output)
 	{
 		StringView text = mNodes[id].Text;
+		if (mNodes[id].mFlags.HasFlag(.NotUtf8))
+			return .Err(JsonError(.InvalidValue, "A scalar's value is not valid UTF-8", id));
 		// (An escape is up to 6 bytes for one)
 		if (output.Length + text.Length * 6 > (1 << 28))
 			Try!(CheckRoom(id, EscapedLength(text), output));

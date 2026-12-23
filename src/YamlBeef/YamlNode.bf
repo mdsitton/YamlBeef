@@ -99,11 +99,7 @@ public struct YamlNode : IEquatable<YamlNode>
 		{
 			if (!IsValid || Record.mParent == 0 || mDocument.mNodes[Record.mParent].mKind != .Mapping)
 				return false;
-			// Keys are the odd children: count back to the first
-			int index = 0;
-			for (uint32 id = Record.mPrev; id != 0; id = mDocument.mNodes[id].mPrev)
-				index++;
-			return (index & 1) == 0;
+			return mDocument.IsKeyNode(mId);
 		}
 	}
 

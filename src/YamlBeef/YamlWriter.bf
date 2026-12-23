@@ -105,6 +105,8 @@ public class YamlWriter
 		public int32 mScalarIndent;
 		public bool mCompact;
 		public bool mFlow;
+		/// Fragment: an item of a flow sequence, where an empty node needs some text.
+		public bool mFlowItem;
 	}
 
 	String mOutput;
@@ -118,6 +120,13 @@ public class YamlWriter
 	int mDocuments;
 	/// The last document ended without `...`.
 	bool mOpenDocument;
+	/// The output ends in a block scalar: where its header (`|-`) ends (-1: it does not), its parent's
+	/// indentation, the line breaks its value ends in (PreserveStyle's edits settle what follows it).
+	internal int mBlockHeaderEnd = -1;
+	internal int mBlockParent;
+	internal int mBlockBreaks;
+	/// Tags are written `!<...>`: in a document whose `%TAG` directives give `!` or `!!` other prefixes.
+	internal bool mVerbatimTags;
 	/// A scalar being quoted or folded (never on the stack: it may be megabytes).
 	String mScratch = new .() ~ delete _;
 	bool mFailed;
@@ -147,6 +156,12 @@ public class YamlWriter
 	/// @param explicitStart Write `---` (always written for the second and later documents).
 	public void StartDocument(bool explicitStart = false)
 	{
+		StartDocument(explicitStart, mOptions.VersionDirective ? "%YAML 1.2" : default);
+	}
+
+	/// `directive`: a `%YAML` line before it, or empty.
+	internal void StartDocument(bool explicitStart, StringView directive)
+	{
 		if (mFailed)
 			return;
 		if (!mStack.IsEmpty)
@@ -155,16 +170,16 @@ public class YamlWriter
 			return;
 		}
 		EndLine();
-		if (mOptions.VersionDirective)
+		if (!directive.IsEmpty)
 		{
 			if (mOpenDocument)
 				RawLine("...");
-			RawLine("%YAML 1.2");
+			RawLine(directive);
 		}
 		Frame frame = default;
 		frame.mContext = .Document;
 		frame.mIndent = -1;
-		if (explicitStart || mDocuments > 0 || mOptions.VersionDirective)
+		if (explicitStart || mDocuments > 0 || !directive.IsEmpty)
 		{
 			Token("---");
 			frame.mMarker = true;
@@ -240,13 +255,25 @@ public class YamlWriter
 			Fail(.InvalidValue, "A scalar's value is not valid UTF-8");
 			return;
 		}
+		if (!CheckTag(tag))
+			return;
 		ref Frame parent = ref mStack.Back;
 		bool flow = InFlow(parent);
 		bool key = IsKeyPlace(parent);
 		bool properties = !anchor.IsEmpty || !tag.IsEmpty;
 		YamlWriteStyle chosen = Choose(value, style, flow, key, !tag.IsEmpty);
+		// A root block scalar whose text starts with a space needs an indentation indicator, which others
+		// count from another column than the grammar does (PyYAML, libyaml, libfyaml, eemeli/yaml); one
+		// without text has no indentation, and in PreserveStyle's source a comment may follow it, which
+		// would be its text
+		if (chosen == .Literal || chosen == .Folded)
+		{
+			bool fragmentRoot = parent.mContext == .Fragment && parent.mIndent < 0;
+			if (((parent.mContext == .Document || fragmentRoot) && StartsWithSpace(value)) || (fragmentRoot && !StartsWithText(value)))
+				chosen = .DoubleQuoted;
+		}
 		// A key that cannot be implicit: a block scalar, a long one, an empty one with properties
-		bool explicitKey = key && (chosen == .Literal || chosen == .Folded || value.Length > 1000 || (value.IsEmpty && chosen == .Plain && properties));
+		bool explicitKey = key && (chosen == .Literal || chosen == .Folded || IsLongKey(value, anchor, tag) || (value.IsEmpty && chosen == .Plain && properties));
 		Place(false, explicitKey, chosen == .Plain && value.IsEmpty && !properties);
 		WriteProperties(anchor, tag);
 		int start = mOutput.Length;
@@ -256,7 +283,7 @@ public class YamlWriter
 			if (value.IsEmpty)
 			{
 				// An empty node: nothing to write, but in a flow sequence an entry needs some text
-				if (parent.mContext == .FlowSequence && !properties)
+				if ((parent.mContext == .FlowSequence || (parent.mContext == .Fragment && parent.mFlowItem)) && !properties)
 					Token("~");
 			}
 			else
@@ -303,9 +330,10 @@ public class YamlWriter
 	/// `lineHasContent`: something precedes it on the line; `needSpace`: a space must come first. `n` is
 	/// the indentation of the node's parent (for a block scalar's indentation indicator), the other
 	/// indents where entries and block scalar content go; `compact`: a block collection may start on this
-	/// line (after `- ` or `? `); `flow`: the node is inside a flow collection.
+	/// line (after `- ` or `? `); `flow`: the node is inside a flow collection; `flowItem`: as a sequence's
+	/// item.
 	internal void StartFragment(int column, bool lineHasContent, bool needSpace, int n, int mappingIndent, int sequenceIndent,
-		int scalarIndent, bool compact, bool flow)
+		int scalarIndent, bool compact, bool flow, bool flowItem)
 	{
 		mLineStart = mOutput.Length - column;
 		mLineHasContent = lineHasContent;
@@ -318,6 +346,7 @@ public class YamlWriter
 		frame.mScalarIndent = (int32)scalarIndent;
 		frame.mCompact = compact;
 		frame.mFlow = flow;
+		frame.mFlowItem = flowItem;
 		mStack.Add(frame);
 	}
 
@@ -349,7 +378,7 @@ public class YamlWriter
 
 	void StartCollection(bool mapping, YamlCollectionStyle style, StringView anchor, StringView tag)
 	{
-		if (!BeginNode(anchor))
+		if (!BeginNode(anchor) || !CheckTag(tag))
 			return;
 		ref Frame parent = ref mStack.Back;
 		bool flow = style == .Flow || InFlow(parent);
@@ -442,6 +471,61 @@ public class YamlWriter
 		if (parent.mPending)
 			Open();
 		return true;
+	}
+
+	/// Checks that `tag` can be written: a local tag or a URI (a `%TAG` prefix can make others, which only
+	/// such a directive writes), in UTF-8. @return Whether to go on.
+	bool CheckTag(StringView tag)
+	{
+		if (tag.IsEmpty || tag == "!" || (YamlChar.IsVerbatimTag(tag) && IsValidUtf8(tag)))
+			return true;
+		Fail(.InvalidValue, "A tag must be a local tag (`!name`) or a URI (`scheme:...`), in UTF-8");
+		return false;
+	}
+
+	/// The bytes of a key written without `? `: an implicit key is at most 1024 characters.
+	internal const int cMaxImplicitKey = 1000;
+
+	/// Whether the key `value` could be too long for an implicit one, with its properties and escapes.
+	static bool IsLongKey(StringView value, StringView anchor, StringView tag)
+	{
+		int length = value.Length + anchor.Length + tag.Length * 3;
+		if (length > cMaxImplicitKey)
+			return true;
+		// (An escape is at most 6 characters)
+		if (length * 6 <= cMaxImplicitKey)
+			return false;
+		int i = 0;
+		while (i < value.Length)
+		{
+			int start = i;
+			uint32 cp = Next(value, ref i);
+			if (cp == 0x22 || cp == 0x5C || cp == 0x27 || cp == 0x09)
+				length++;
+			else if (!IsSafe(cp))
+				length += 6 - (i - start);
+		}
+		return length > cMaxImplicitKey;
+	}
+
+	/// Whether `value` has a line with text, the first of which does not start with a space.
+	static bool StartsWithText(StringView value)
+	{
+		for (let c in value)
+		{
+			if (c != '\n')
+				return c != ' ';
+		}
+		return false;
+	}
+
+	/// Whether the first line of `value` with text starts with a space.
+	static bool StartsWithSpace(StringView value)
+	{
+		int first = 0;
+		while (first < value.Length && value[first] == '\n')
+			first++;
+		return first < value.Length && value[first] == ' ';
 	}
 
 	/// Whether a node of `parent` is inside a flow collection.
@@ -577,6 +661,7 @@ public class YamlWriter
 	/// A token on the current line, after a space when one is needed.
 	void Token(StringView text)
 	{
+		mBlockHeaderEnd = -1;
 		if (mNeedSpace && mLineHasContent)
 			mOutput.Append(' ');
 		mOutput.Append(text);
@@ -636,7 +721,16 @@ public class YamlWriter
 		Token(text);
 	}
 
-	static void AppendProperties(StringView anchor, StringView tag, String output)
+	/// The properties of a node alone, as they are (PreserveStyle's edits).
+	internal void Properties(StringView anchor, StringView tag)
+	{
+		if (!anchor.IsEmpty && !IsValidAnchor(anchor))
+			Fail(.InvalidValue, "An anchor name cannot be empty or hold white space or flow indicators");
+		else if (CheckTag(tag))
+			AppendProperties(anchor, tag, mOutput);
+	}
+
+	void AppendProperties(StringView anchor, StringView tag, String output)
 	{
 		if (!anchor.IsEmpty)
 		{
@@ -653,14 +747,18 @@ public class YamlWriter
 
 	/// A tag as written: `!!name` for the YAML tags, a local `!name` as it is, `!` alone, any other as
 	/// `!<...>`; characters a tag cannot hold are `%`-escaped.
-	static void AppendTag(StringView tag, String output)
+	void AppendTag(StringView tag, String output)
 	{
 		if (tag == "!")
 		{
 			output.Append('!');
 			return;
 		}
-		if (tag.StartsWith(YamlResolver.TagPrefix) && tag.Length > YamlResolver.TagPrefix.Length)
+		if (mVerbatimTags)
+		{
+			// (Neither shorthand means what it does without the directives)
+		}
+		else if (tag.StartsWith(YamlResolver.TagPrefix) && tag.Length > YamlResolver.TagPrefix.Length)
 		{
 			StringView suffix = tag.Substring(YamlResolver.TagPrefix.Length);
 			if (IsTagSuffix(suffix))
@@ -783,6 +881,8 @@ public class YamlWriter
 		return cp >= 0x10000 && cp <= 0x10FFFF;
 	}
 
+	static bool IsBlank(char8 c) => c == ' ' || c == '\t';
+
 	static bool IsFlowIndicator(char8 c) => c == ',' || c == '[' || c == ']' || c == '{' || c == '}';
 
 	/// Whether `value` reads back as itself when written plain here (YAML 1.2.2 §7.3.3): no leading
@@ -812,6 +912,9 @@ public class YamlWriter
 			return false;
 		case '-', '?', ':':
 			if (value.Length == 1 || value[1] == ' ' || value[1] == '\t' || (flow && IsFlowIndicator(value[1])))
+				return false;
+			// (Text in 1.2, but PyYAML reads `[?e]` as a key)
+			if (flow && first != '-')
 				return false;
 		default:
 		}
@@ -972,20 +1075,22 @@ public class YamlWriter
 		while (textEnd > 0 && value[textEnd - 1] == '\n')
 			textEnd--;
 		int breaks = value.Length - textEnd;
+		mBlockParent = n;
+		mBlockBreaks = breaks;
 		StringView text = value.Substring(0, textEnd);
 		let header = scope String();
 		header.Append(literal ? '|' : '>');
 		// The first line with text decides the indentation unless it starts with a space
-		int firstText = 0;
-		while (firstText < text.Length && text[firstText] == '\n')
-			firstText++;
-		if (firstText < text.Length && text[firstText] == ' ')
+		if (StartsWithSpace(text))
 			header.Append((char8)('0' + (indent - n)));
 		if (text.IsEmpty)
 		{
 			// No text: empty lines alone, which only keeping holds
+			if (breaks > 0)
+				mBlockBreaks = Math.Max(breaks, 2);
 			header.Append(breaks == 0 ? '-' : '+');
 			Token(header);
+			mBlockHeaderEnd = mOutput.Length;
 			if (breaks > 0)
 			{
 				for (int b <= breaks)
@@ -1000,6 +1105,7 @@ public class YamlWriter
 		else if (breaks > 1)
 			header.Append('+');
 		Token(header);
+		mBlockHeaderEnd = mOutput.Length;
 		int lineStart = 0;
 		// Folded: whether the last line with text folds (does not start with white space)
 		bool previousFolds = false;
@@ -1097,7 +1203,8 @@ public class YamlWriter
 		for (int i = 1; i <= text.Length; i++)
 		{
 			bool end = i == text.Length;
-			if (!end && !(text[i] == ' ' && text[i - 1] != ' ' && i + 1 < text.Length && text[i + 1] != ' ' && (!plain || !IsPlainIndicator(text[i + 1]))))
+			// (A tab beside the break would be dropped with it, or start a line that does not fold)
+			if (!end && !(text[i] == ' ' && !IsBlank(text[i - 1]) && i + 1 < text.Length && !IsBlank(text[i + 1]) && (!plain || !IsPlainIndicator(text[i + 1]))))
 				continue;
 			if (column + (i - done) > mOptions.Width && last >= 0)
 			{
@@ -1151,7 +1258,8 @@ public class YamlWriter
 		return true;
 	}
 
-	/// Whether `name` is an anchor name (§6.9.2: non-space characters but flow indicators).
+	/// Whether `name` is an anchor name (§6.9.2: printable characters but white space, line breaks and the
+	/// flow indicators; NEL, LS and PS are none of those in YAML 1.2, and are read).
 	public static bool IsValidAnchor(StringView name)
 	{
 		if (name.IsEmpty || !IsValidUtf8(name))
@@ -1160,9 +1268,10 @@ public class YamlWriter
 		while (i < name.Length)
 		{
 			char8 c = name[i];
-			if (c == ' ' || c == '\t' || IsFlowIndicator(c))
+			if (IsBlank(c) || IsFlowIndicator(c))
 				return false;
-			if (!IsSafe(Next(name, ref i)))
+			uint32 cp = Next(name, ref i);
+			if (!IsSafe(cp) && cp != 0x85 && cp != 0x2028 && cp != 0x2029)
 				return false;
 		}
 		return true;

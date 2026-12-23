@@ -371,6 +371,8 @@ static class YamlEdgeCaseTests
 		YamlTestUtil.Check("{ it's: a }: b\n", Doc + "+MAP\n+MAP {}\n=VAL :it's\n=VAL :a\n-MAP\n=VAL :b\n-MAP\n" + End);
 		YamlTestUtil.Check("[a 'b c', &x 'q', 'x]']: d\n", Doc + "+MAP\n+SEQ []\n=VAL :a 'b c'\n=VAL &x 'q\n=VAL 'x]\n-SEQ\n=VAL :d\n-MAP\n" + End);
 		YamlTestUtil.Check("{\"a\":\"b\"}: c\n", Doc + "+MAP\n+MAP {}\n=VAL \"a\n=VAL \"b\n-MAP\n=VAL :c\n-MAP\n" + End);
+		// (After a verbatim tag, whose comma ends nothing)
+		YamlTestUtil.Check("[!<tag:yaml.org,2002:str> \"]\"]: v\n", Doc + "+MAP\n+SEQ []\n=VAL <tag:yaml.org,2002:str> \"]\n-SEQ\n=VAL :v\n-MAP\n" + End);
 	}
 
 	[Test]
