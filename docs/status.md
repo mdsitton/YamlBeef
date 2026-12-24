@@ -161,6 +161,7 @@ small files, one stream each) pays a per-stream setup of the transcoding stream 
 | ID | Item | Size |
 |----|------|------|
 | T1 | Typed mapping: no `JsonWrite(node)`-style update of a document from an object (YamlWrite writes events), no fixed arrays | M |
+| T2 | Errors of typed reads do not name their source: `YamlSerializer.ReadFile` gives `3:14: /db/pool_size: ...` without the path, and `YamlReadConfig.SourceName` is only in syntax errors | S |
 | L1 | Lenient mode covers indentation inside flow collections and quoted scalars (what libyaml and PyYAML accept of the suite's error cases, but comments without a space before them: SU5Z, 9JBA, CVW2, X4QW; a trailing directive without `...`: EB22, RHX7, 9HCY, MUS6; `[-]`: YJV2, G5U8; an empty folded scalar's over-indented line: S98Z), which stay errors | S |
 | S4 | Typed reads: 106 instructions per byte on deployments (was 116: `YamlBind` reads records directly, tells nulls without resolving strings, and keys switch on their length first), over the tree's 73 it is built from: the rest is creating and deleting the objects and Strings. Reading straight from events would skip the tree | S |
 | S3 | Emitter speed: 128–284 MB/s of output (30–58 instructions per input byte; `Width`'s check added 0.2–1%) against rapidyaml's 478–1760; what is left is per token: single-character appends, IsRetyped through the resolver for every Auto string, a scope String per quoted scalar | M |
