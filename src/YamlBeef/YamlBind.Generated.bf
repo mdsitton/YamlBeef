@@ -24,13 +24,14 @@ extension YamlBind
 		return document;
 	}
 
-	/// @brief Whether `result` is an error, which the document then keeps (a nested read, a converter).
+	/// @brief Whether `result` is an error, which the document then keeps (a nested read, a converter; one
+	/// a converter made itself gets the source name here).
 	[NoInline]
 	public static bool Failed(YamlDocument document, Result<void, YamlParseError> result)
 	{
 		if (result case .Err(let error))
 		{
-			document.mTypedError = error;
+			document.mTypedError = document.WithSource(error);
 			return true;
 		}
 		return false;

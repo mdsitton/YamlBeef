@@ -197,10 +197,10 @@ config.Port = 9090;
 Try!(YamlSerializer.WriteFile(config, "app.yaml"));
 ```
 
-An error names the position and the path to the value:
+An error names the file, the position and the path to the value:
 
 ```
-3:14: /db/pool_size: Expected an integer, found a string (`many`)
+app.yaml:3:14: /db/pool_size: Expected an integer, found a string (`many`)
 ```
 
 Fields can be bools, numbers, `String`, enums, `YamlTimestamp`, `YamlBinary`, other `[YamlObject]`
@@ -406,7 +406,6 @@ cd bench/compare
 
 - Looking a key up scans its mapping, and `node[index]` walks the sequence. Loop over `Entries` or
   `Children` rather than looking up every item of a large collection.
-- Errors of typed reads give the line, column and path, but not the file's name.
 - Types read with an allocator must not have `~ delete _` fields: the allocator owns what is read.
 - `PreserveStyle` writes UTF-16 and UTF-32 files back as UTF-8.
 - Two mapping keys that are themselves collections are never found to be duplicates (`? [a]` twice).

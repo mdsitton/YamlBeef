@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.IO;
 
 namespace YamlBeef;
 
@@ -243,6 +244,123 @@ static class YamlObjectTests
 		Test.Assert(YamlSerializer.Read("max_retries: 3\nextra: 1\n", strict) case .Err(let unknown) && unknown.mKind == .UnknownKey && unknown.mLine == 2);
 		// The document's own errors come first
 		Test.Assert(YamlSerializer.Read("port: 1\nport: 2\n", settings) case .Err(let duplicate) && duplicate.mKind == .DuplicateKey);
+	}
+
+	/// Makes its error itself instead of through YamlBind
+	struct OwnError : IYamlConverter<int32>
+	{
+		public static Result<void, YamlParseError> Read(YamlNode node, ref int32 target)
+		{
+			return .Err(YamlParseError(.InvalidValue, "never right", 7, 1, 0));
+		}
+
+		public static void Write(int32 value, YamlWriter writer)
+		{
+			writer.Scalar("0", .Plain);
+		}
+	}
+
+	[YamlObject]
+	class Unreadable
+	{
+		[YamlUseConverter(typeof(OwnError))]
+		public int32 value;
+	}
+
+	static void CheckError(Result<void, YamlParseError> result, StringView expected)
+	{
+		if (result case .Err(let error))
+		{
+			let text = scope String();
+			error.ToString(text);
+			if (text != expected)
+				Console.WriteLine("Expected: {}\nGot:      {}", expected, text);
+			Test.Assert(text == expected);
+		}
+		else
+			Test.FatalError("Expected an error");
+	}
+
+	[Test]
+	public static void Errors_NameTheSource()
+	{
+		YamlReadConfig config = .();
+		config.SourceName = "app.yaml";
+		let inner = scope Inner();
+		CheckError(YamlSerializer.Read("name: a\nport: high\n", inner, config), "app.yaml:2:7: /port: Expected an integer, found a string (`high`)");
+		CheckError(YamlSerializer.Read("next:\n  next: {port: [1]}\n", inner, config), "app.yaml:2:16: /next/next/port: Expected an integer, found a sequence");
+		CheckError(YamlSerializer.Read("port: high\n", inner), "1:7: /port: Expected an integer, found a string (`high`)");
+		Point point = default;
+		CheckError(YamlSerializer.Read("x: y\n", ref point, config), "app.yaml:1:4: /x: Expected an integer, found a string (`y`)");
+		CheckError(YamlSerializer.Read("value: 1\n", scope Unreadable(), config), "app.yaml:7:1: /value: never right");
+		// Nothing to read, for which there is no position
+		CheckError(YamlSerializer.Read("# only a comment\n", inner, config), "app.yaml: Expected a mapping, found no document");
+		CheckError(YamlSerializer.Read("", ref point, config), "app.yaml: Expected a mapping, found no document");
+		CheckError(YamlSerializer.Read("", inner), "Expected a mapping, found no document");
+
+		let items = scope List<Inner>();
+		defer { ClearAndDeleteItems!(items); }
+		CheckError(YamlSerializer.ReadAll("port: 1\n---\nport: x\n", items, config), "app.yaml:3:7: /port: Expected an integer, found a string (`x`)");
+
+		// CollectErrors: returned error outlives the serializer's scoped document
+		var collectConfig = config;
+		collectConfig.CollectErrors = true;
+		let collected = YamlSerializer.Read("port: [1, 2\n", inner, collectConfig);
+		let noise = scope List<String>();
+		defer { ClearAndDeleteItems!(noise); }
+		for (int i < 32)
+			noise.Add(new String('x', 64));
+		Test.Assert(collected case .Err(let collectedError) && collectedError.mSource == "app.yaml" && !collectedError.mMessage.IsEmpty);
+
+		// A file's path, unless the config has a name
+		let path = scope $"{Path.GetTempPath(.. scope .())}yamlbeef-object-test.yaml";
+		defer { File.Delete(path).IgnoreError(); }
+		Test.Assert(File.WriteAllText(path, "port: high\n") case .Ok);
+		CheckError(YamlSerializer.ReadFile(path, inner), scope $"{path}:1:7: /port: Expected an integer, found a string (`high`)");
+		CheckError(YamlSerializer.ReadFile(path, inner, config), "app.yaml:1:7: /port: Expected an integer, found a string (`high`)");
+		Test.Assert(File.WriteAllText(path, "") case .Ok);
+		CheckError(YamlSerializer.ReadFile(path, inner), scope $"{path}: Expected a mapping, found no document");
+	}
+
+	[Test]
+	public static void SourceName()
+	{
+		let path = scope $"{Path.GetTempPath(.. scope .())}yamlbeef-source-test.yaml";
+		defer { File.Delete(path).IgnoreError(); }
+		Test.Assert(File.WriteAllText(path, "? [a]\n: 1\n") case .Ok);
+		let document = scope YamlDocument();
+		Test.Assert(document.SourceName.IsEmpty);
+		Test.Assert(document.ReadFile(path) case .Ok && document.SourceName == path);
+		// The document's own errors after the read
+		let json = scope String();
+		CheckError(document.WriteJson(json), scope $"{path}:1:3: A collection as a mapping key cannot be written as JSON");
+		// Read again by its own name, which the read replaces
+		Test.Assert(document.ReadFile(document.SourceName) case .Ok && document.SourceName == path);
+		var sameSource = YamlReadConfig();
+		sameSource.SourceName = document.SourceName;
+		Test.Assert(document.Read("a: 1\n", sameSource) case .Ok && document.SourceName == path);
+		// Nodes read typed later still name it
+		Test.Assert(File.WriteAllText(path, "port: high\n") case .Ok);
+		Test.Assert(document.ReadFile(document.SourceName) case .Ok);
+		CheckError(YamlSerializer.Read(document.Root, scope Inner()), scope $"{path}:1:7: /port: Expected an integer, found a string (`high`)");
+		// It goes with the document
+		Test.Assert(document.Read("a: 1\n") case .Ok && document.SourceName.IsEmpty);
+		CheckError(YamlSerializer.Read(document.Root["a"], scope Inner()), "1:4: Expected a mapping, found an integer (`1`)");
+		Test.Assert(document.ReadFile(path) case .Ok);
+		document.Clear();
+		Test.Assert(document.SourceName.IsEmpty);
+
+		let stream = scope YamlStream();
+		Test.Assert(File.WriteAllText(path, "a: 1\n---\nb: 2\n") case .Ok);
+		Test.Assert(stream.ReadFile(path) case .Ok && stream.Count == 2 && stream[0].SourceName == path && stream[1].SourceName == path);
+		Test.Assert(stream.ReadFile(stream[1].SourceName) case .Ok && stream.Count == 2 && stream[0].SourceName == path && stream[1].SourceName == path);
+		// Reading a deleted file by its own SourceName still names the path in the I/O error
+		Test.Assert(File.WriteAllText(path, "a: 1\n") case .Ok);
+		Test.Assert(document.ReadFile(path) case .Ok);
+		File.Delete(path).IgnoreError();
+		Test.Assert(document.ReadFile(document.SourceName) case .Err(let missingDoc) && missingDoc.mSource == path);
+		Test.Assert(stream.ReadFile(stream[1].SourceName) case .Err(let missingStream) && missingStream.mSource == path);
+		Test.Assert(stream.Read("a: 1\n") case .Ok && stream[0].SourceName.IsEmpty);
 	}
 
 	[Test]

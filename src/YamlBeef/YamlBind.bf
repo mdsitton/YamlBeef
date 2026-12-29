@@ -12,13 +12,14 @@ namespace YamlBeef;
 /// to is a CyclicAlias error.
 public static class YamlBind
 {
-	/// An error at `node`'s position.
+	/// An error at `node`'s position, naming its document's source.
 	static YamlParseError At(YamlNode node, YamlErrorKind kind, StringView message)
 	{
 		int line = 0;
 		int column = 0;
 		node.TryGetPosition(out line, out column);
-		return YamlParseError(kind, message, line, column, node.Offset, 1);
+		let error = YamlParseError(kind, message, line, column, node.Offset, 1);
+		return node.mDocument != null ? node.mDocument.WithSource(error) : error;
 	}
 
 	/// What a node is, for messages.

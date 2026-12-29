@@ -333,6 +333,8 @@ public class YamlDocument
 	LineIndex<YamlText> mLineIndex ~ delete _;
 	/// Recorded positions, by node: the line (high 32 bits) and the column.
 	GrowList<int64> mPositions ~ delete _;
+	/// The source's name (created by the first one: null or empty when unnamed).
+	String mSourceName ~ delete _;
 	int mMaxNodes;
 
 	/// The build state while the document is read (the reader's YamlComposer).
@@ -421,6 +423,7 @@ public class YamlDocument
 		mNodes.Clear();
 		mNodes.AddDefault();
 		mNames?.Clear();
+		mSourceName?.Clear();
 		if (mErrors != null)
 			ClearAndDeleteItems!(mErrors);
 		mRoot = 0;
@@ -439,6 +442,20 @@ public class YamlDocument
 
 	/// @brief The root node: invalid when the stream had no document.
 	public YamlNode Root => mRoot != 0 ? .(this, mRoot) : default;
+
+	/// @brief The name of the source the document was read from (YamlReadConfig.SourceName, or ReadFile's
+	/// path), which typed reads and JSON output name in their errors; empty if unnamed, and after a failed
+	/// read.
+	public StringView SourceName => mSourceName != null ? mSourceName : default(StringView);
+
+	/// `error` with the document's source name, unless it names one already.
+	internal YamlParseError WithSource(YamlParseError error)
+	{
+		var error;
+		if (error.mSource.IsEmpty && !SourceName.IsEmpty)
+			error.SetSource(SourceName);
+		return error;
+	}
 
 	/// @brief The schema the document's scalars resolve under: YamlReadConfig.Schema, or Yaml11 for a
 	/// `%YAML 1.1` document (YamlReadConfig.Yaml11Directive).
@@ -479,12 +496,16 @@ public class YamlDocument
 	/// @return .Ok, or the first error.
 	public Result<void, YamlParseError> Read(StringView input, YamlReadConfig config = .())
 	{
+		// Copy SourceName before Clear() in case it views this document's own SourceName
+		let sourceName = scope String(config.SourceName);
+		var readConfig = config;
+		readConfig.SourceName = sourceName;
 		// One copy of the whole input, read in place: values that need no decoding stay views of it
 		Clear();
 		StringView source = mText.Copy(input);
 		mSourceStart = source.Ptr;
 		mSourceEnd = source.Ptr + source.Length;
-		let reader = scope YamlReader(source, config);
+		let reader = scope YamlReader(source, readConfig);
 		Try!(ReadOnly(reader));
 		KeepPositionText(reader.InputText);
 		return .Ok;
@@ -496,22 +517,25 @@ public class YamlDocument
 	/// @return .Ok, or the first error.
 	public Result<void, YamlParseError> Read(Stream stream, YamlReadConfig config = .())
 	{
+		let sourceName = scope String(config.SourceName);
+		var readConfig = config;
+		readConfig.SourceName = sourceName;
 		Clear();
 		// PreserveStyle keeps the source: read whole first
-		if (config.PreserveStyle)
+		if (readConfig.PreserveStyle)
 		{
 			let bytes = scope List<uint8>();
-			if (ReadShell.ReadStreamBytes(stream, config.MaxInputBytes, bytes) case .Err(let error))
+			if (ReadShell.ReadStreamBytes(stream, readConfig.MaxInputBytes, bytes) case .Err(let error))
 			{
 				var parseError = YamlInput.Error(error);
-				if (!config.SourceName.IsEmpty)
-					parseError.SetSource(config.SourceName);
+				if (!readConfig.SourceName.IsEmpty)
+					parseError.SetSource(readConfig.SourceName);
 				return .Err(parseError);
 			}
-			return Read(StringView((char8*)bytes.Ptr, bytes.Count), config);
+			return Read(StringView((char8*)bytes.Ptr, bytes.Count), readConfig);
 		}
 		let reader = scope YamlReader();
-		reader.Reset(stream, config);
+		reader.Reset(stream, readConfig);
 		return ReadOnly(reader);
 	}
 
@@ -522,9 +546,9 @@ public class YamlDocument
 	public Result<void, YamlParseError> ReadFile(StringView path, YamlReadConfig config = .())
 	{
 		let bytes = scope List<uint8>();
+		let sourceName = scope String(config.SourceName.IsEmpty ? path : config.SourceName);
 		var fileConfig = config;
-		if (fileConfig.SourceName.IsEmpty)
-			fileConfig.SourceName = path;
+		fileConfig.SourceName = sourceName;
 		if (ReadShell.ReadFileBytes(path, fileConfig.MaxInputBytes, bytes) case .Err(let error))
 		{
 			Clear();
@@ -582,6 +606,12 @@ public class YamlDocument
 			return .Err(reader.MakeError(.ResourceLimitExceeded, "PreserveStyle keeps positions in 32 bits: the input is larger than 2 GiB", reader.Offset));
 		StartCapture(config.PreserveStyle ? reader.InputText : default);
 		mMergeKeys = config.MergeKeys;
+		if (!config.SourceName.IsEmpty)
+		{
+			if (mSourceName == null)
+				mSourceName = new .();
+			mSourceName.Set(config.SourceName);
+		}
 		YamlEvent first;
 		switch (reader.Next())
 		{
@@ -956,9 +986,12 @@ public class YamlStream
 	/// @return .Ok, or the first error (the stream is then empty).
 	public Result<void, YamlParseError> Read(StringView input, YamlReadConfig config = .())
 	{
+		let sourceName = scope String(config.SourceName);
+		var readConfig = config;
+		readConfig.SourceName = sourceName;
 		Clear();
 		mSourceText = mSource.Copy(input);
-		let reader = scope YamlReader(mSourceText, config);
+		let reader = scope YamlReader(mSourceText, readConfig);
 		return ReadAll(reader);
 	}
 
@@ -968,22 +1001,25 @@ public class YamlStream
 	/// @return .Ok, or the first error (the stream is then empty).
 	public Result<void, YamlParseError> Read(Stream stream, YamlReadConfig config = .())
 	{
+		let sourceName = scope String(config.SourceName);
+		var readConfig = config;
+		readConfig.SourceName = sourceName;
 		Clear();
 		// PreserveStyle keeps the source: read whole first
-		if (config.PreserveStyle)
+		if (readConfig.PreserveStyle)
 		{
 			let bytes = scope List<uint8>();
-			if (ReadShell.ReadStreamBytes(stream, config.MaxInputBytes, bytes) case .Err(let error))
+			if (ReadShell.ReadStreamBytes(stream, readConfig.MaxInputBytes, bytes) case .Err(let error))
 			{
 				var parseError = YamlInput.Error(error);
-				if (!config.SourceName.IsEmpty)
-					parseError.SetSource(config.SourceName);
+				if (!readConfig.SourceName.IsEmpty)
+					parseError.SetSource(readConfig.SourceName);
 				return .Err(parseError);
 			}
-			return Read(StringView((char8*)bytes.Ptr, bytes.Count), config);
+			return Read(StringView((char8*)bytes.Ptr, bytes.Count), readConfig);
 		}
 		let reader = scope YamlReader();
-		reader.Reset(stream, config);
+		reader.Reset(stream, readConfig);
 		return ReadAll(reader);
 	}
 
@@ -994,9 +1030,9 @@ public class YamlStream
 	public Result<void, YamlParseError> ReadFile(StringView path, YamlReadConfig config = .())
 	{
 		let bytes = scope List<uint8>();
+		let sourceName = scope String(config.SourceName.IsEmpty ? path : config.SourceName);
 		var fileConfig = config;
-		if (fileConfig.SourceName.IsEmpty)
-			fileConfig.SourceName = path;
+		fileConfig.SourceName = sourceName;
 		if (ReadShell.ReadFileBytes(path, fileConfig.MaxInputBytes, bytes) case .Err(let error))
 		{
 			Clear();

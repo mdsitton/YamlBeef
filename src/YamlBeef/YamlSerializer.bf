@@ -10,10 +10,31 @@ namespace YamlBeef;
 /// @brief Typed reading and writing: [YamlObject] types (or any IYamlSerializable) from and to YAML.
 /// Reading goes through a YamlDocument, so the document's rules apply (its schema resolves the
 /// scalars, duplicate keys are rejected, the limits hold); aliases are copied, within
-/// YamlReadConfig.MaxAliasExpansion. Errors carry the line and column and the path to the value
-/// (`/spec/replicas`).
+/// YamlReadConfig.MaxAliasExpansion. Errors carry the source's name, the line and column and the path to
+/// the value (`app.yaml:3:14: /spec/replicas: ...`).
 public static class YamlSerializer
 {
+	/// The error of a source without a document.
+	static YamlParseError NoDocument(StringView source)
+	{
+		var error = YamlParseError(.TypeMismatch, "Expected a mapping, found no document", 0, 0, 0, 0);
+		if (!source.IsEmpty)
+			error.SetSource(source);
+		return error;
+	}
+
+	/// An error made independent of the scoped document or stream about to be destroyed: with CollectErrors
+	/// its message and source name view the document's own diagnostics.
+	static Result<void, YamlParseError> Detached(Result<void, YamlParseError> result)
+	{
+		if (result case .Err(var error))
+		{
+			error.Detach();
+			return .Err(error);
+		}
+		return .Ok;
+	}
+
 	/// @brief Fill `target` from the only document of `text`.
 	/// @param text The YAML text.
 	/// @param target The object to fill (keys that are not there leave their fields as they are).
@@ -24,7 +45,9 @@ public static class YamlSerializer
 		where T : class, IYamlSerializable
 	{
 		let document = scope YamlDocument();
-		Try!(document.Read(text, config));
+		Try!(Detached(document.Read(text, config)));
+		if (!document.Root.IsValid)
+			return .Err(NoDocument(document.SourceName));
 		return Read(document.Root, target, allocator);
 	}
 
@@ -33,7 +56,9 @@ public static class YamlSerializer
 		where T : struct, IYamlSerializable
 	{
 		let document = scope YamlDocument();
-		Try!(document.Read(text, config));
+		Try!(Detached(document.Read(text, config)));
+		if (!document.Root.IsValid)
+			return .Err(NoDocument(document.SourceName));
 		return Read(document.Root, ref target, allocator);
 	}
 
@@ -45,18 +70,22 @@ public static class YamlSerializer
 	public static Result<void, YamlParseError> Read<T>(YamlNode node, T target, ITypedAllocator allocator = null) where T : class, IYamlSerializable
 	{
 		if (!node.IsValid)
-			return .Err(YamlParseError(.TypeMismatch, "Expected a mapping, found no document", 0, 0, 0, 0));
+			return .Err(NoDocument(default));
 		node.mDocument.StartTypedRead();
-		return target.YamlRead(node, allocator);
+		if (target.YamlRead(node, allocator) case .Err(let error))
+			return .Err(node.mDocument.WithSource(error));
+		return .Ok;
 	}
 
 	/// @brief Fill the struct `target` from a node (see the class overload).
 	public static Result<void, YamlParseError> Read<T>(YamlNode node, ref T target, ITypedAllocator allocator = null) where T : struct, IYamlSerializable
 	{
 		if (!node.IsValid)
-			return .Err(YamlParseError(.TypeMismatch, "Expected a mapping, found no document", 0, 0, 0, 0));
+			return .Err(NoDocument(default));
 		node.mDocument.StartTypedRead();
-		return target.YamlRead(node, allocator);
+		if (target.YamlRead(node, allocator) case .Err(let error))
+			return .Err(node.mDocument.WithSource(error));
+		return .Ok;
 	}
 
 	/// @brief Read every document of `text` as a new T (a stream of Kubernetes manifests, say).
@@ -70,7 +99,7 @@ public static class YamlSerializer
 		where T : class, IYamlSerializable, new
 	{
 		let stream = scope YamlStream();
-		Try!(stream.Read(text, config));
+		Try!(Detached(stream.Read(text, config)));
 		for (let document in stream.Documents)
 		{
 			let item = (allocator != null) ? new:allocator T() : new T();
@@ -90,7 +119,9 @@ public static class YamlSerializer
 		where T : class, IYamlSerializable
 	{
 		let document = scope YamlDocument();
-		Try!(document.ReadFile(path, config));
+		Try!(Detached(document.ReadFile(path, config)));
+		if (!document.Root.IsValid)
+			return .Err(NoDocument(document.SourceName));
 		return Read(document.Root, target, allocator);
 	}
 

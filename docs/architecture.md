@@ -507,7 +507,9 @@ Reading goes through a YamlDocument, not events, so the document's rules hold:
 - the schema resolves scalars (a bool field takes `yes` only under YAML 1.1);
 - duplicate keys are rejected;
 - the limits apply;
-- every error has a line and column, plus the path from `ParseError.PrependPath` (`/servers/1/port`).
+- every error has a line and column, plus the path from `ParseError.PrependPath` (`/servers/1/port`), and
+  names the document's `SourceName`, a copy it keeps (`YamlDocument.WithSource`, which JSON output's errors
+  go through too).
 
 Values:
 
