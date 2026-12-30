@@ -5,17 +5,18 @@
 - This repository is a Beef language project: a YAML 1.2 parser and emitter, the fifth format library by
   the same author after TomlBeef (https://github.com/mdsitton/TomlBeef), KdlBeef
   (https://github.com/mdsitton/KdlBeef), XmlBeef (https://github.com/mdsitton/XmlBeef) and JsonBeef
-  (https://github.com/mdsitton/JsonBeef). Their design is the starting point; `docs/plan.md` says what
-  to reuse and what YAML needs that they never did.
-- **YamlBeef is built on FormatCore from the start** (https://github.com/mdsitton/FormatCore), the
+  (https://github.com/mdsitton/JsonBeef).
+- **YamlBeef is built on FormatCore** (https://github.com/mdsitton/FormatCore), the
   shared core of the format libraries: input cursors, UTF-8 and SWAR scanning, errors and diagnostics,
   arenas and node tables, numbers, the typed-mapping framework, test and benchmark tooling. The library
   depends on it by Git (`BeefProj.toml`, `Version = "0.1"`): BeefBuild fetches the highest matching
   tag and pins it in the workspace's `BeefSpace_Lock.toml`. Files that use its building blocks write
   `using FormatCore;` and `using internal FormatCore;`. A building block YAML needs that FormatCore
   lacks or gets wrong is added or fixed **in FormatCore** (its AGENTS.md and verification), released
-  as a new `v0.1.x` tag and picked up here by deleting `BeefSpace_Lock.toml`; never copied here.
-  FormatCore's `docs/architecture.md` and `docs/migration.md` describe what exists.
+  as a new `v0.1.x` tag and picked up here by deleting `BeefSpace_Lock.toml`,
+  `tests/codegen/BeefSpace_Lock.toml` and `bench/compare/beef/BeefSpace_Lock.toml` (each workspace has
+  its own); never copied here. FormatCore's `docs/architecture.md` and `docs/migration.md` describe
+  what exists.
 - Beef `String` stores UTF-8 data and is mutable. Prefer `StringView` for borrowed string inputs.
 - Beef uses manual and scope-based memory management. There is no tracing garbage collector.
 - This project targets Linux64 first; Windows is verified with the Windows BeefBuild under Proton
@@ -24,19 +25,17 @@
 - `tests/suites/` (the YAML test suite and corpora, fetched by `tests/fetch-suites.sh`) and
   `bench/compare/deps/` (other implementations, fetched by `bench/compare/fetch.sh`) are external,
   pinned, git-ignored reference material; do not edit them.
-- Start with `docs/plan.md` (the implementation plan and handoff), `docs/spec-reference.md` (the YAML
-  rules and edge cases), `docs/implementation-survey.md` (what other implementations do),
-  `docs/test-suites.md` (the test suite and how to run it) and `docs/status.md` (current state,
-  verification baseline, open items). Keep `status.md` current: remove finished items and update the
-  baseline when test counts change. Durable design notes go in `docs/architecture.md` once the
-  implementation has a design worth recording; `docs/plan.md` is the starting plan and is updated as
-  phases complete, not duplicated.
+- Start with `docs/architecture.md` (how YamlBeef works), `docs/status.md` (current state,
+  verification baseline, open items), `docs/spec-reference.md` (the YAML rules and edge cases),
+  `docs/implementation-survey.md` (what other implementations do) and `docs/test-suites.md` (the test
+  suite and how to run it). Keep `status.md` current: remove finished items and update the baseline
+  when test counts change.
 
 ## Critical rules
 
-The shared rules (editing, reverting, commits, Windows, benchmarks) are in the FormatCore block below.
+The shared rules (reverting, commits, Windows, benchmarks) are in the FormatCore block below.
 
-- **Verify Beef source/project changes.** After modifying `.bf`, `BeefProj.toml`, or workspace files, run the tests in **both** Debug and Release: `beefbuild -test` and `beefbuild -test -config=TestRelease`. Once they exist (see `docs/plan.md`), also run the test-suite and round-trip scripts against both binaries (`BIN=./build/Release_Linux64/YamlTester/YamlTester` for Release), `bash ./test-leaks.sh`, the vendored-copy check (FormatCore's `tools/sync.sh <this repository> --check`, from a FormatCore checkout), and the Windows tests (`bash ./win-test.sh`) before committing; `beefbuild -test` does not rebuild `YamlTester`, so run `beefbuild` (and `beefbuild -config=Release`) first. A change to the reader, the document or the emitter is compared with `bash bench/instructions.sh` before and after, once it exists. Report results. For docs-only edits, no build is required. If verification cannot be run, say why.
+- **Verify Beef source/project changes.** After modifying `.bf`, `BeefProj.toml`, or workspace files, run the tests in **both** Debug and Release: `beefbuild -test` and `beefbuild -test -config=TestRelease`. Also run `bash ./test-yaml-suite.sh`, `bash ./test-yaml-schema.sh`, `bash ./test-yaml-corpus.sh`, `bash ./test-yaml-edits.sh`, and `bash ./test-yaml-fuzz.sh` against both binaries (`BIN=./build/Release_Linux64/YamlTester/YamlTester` for Release), `bash ./test-codegen.sh`, `bash ./test-leaks.sh`, the vendored-copy check (FormatCore's `tools/sync.sh <this repository> --check`, from a FormatCore checkout), and the Windows tests (`bash ./win-test.sh`) before committing; `beefbuild -test` does not rebuild `YamlTester`, so run `beefbuild` (and `beefbuild -config=Release`) first. A change to the reader, the document or the emitter is compared with `bash bench/instructions.sh` before and after. Report results. For docs-only edits, no build is required. If verification cannot be run, say why.
 
 <!-- FormatCore:agents-common begin -->
 ## Shared rules (FormatCore)
@@ -180,8 +179,8 @@ Frame #0 is the crash point. Mangled names map to files (`bf::YamlBeef::YamlRead
 - Each public type normally gets its own file; small helper types may share a file when that improves cohesion.
 - Library sources in `src/YamlBeef/`, tests in `src/YamlBeef/tests/`, the CLI harness in `YamlTester/`.
 - Do not enumerate `src/` in `BeefProj.toml`.
-- Fallible operations return `Result<T, YamlParseError>` (planned as FormatCore's
-  `ParseError<YamlErrorKind>`, as the siblings do); propagate with `Try!` or
+- Fallible operations return `Result<T, YamlParseError>` (FormatCore's
+  `ParseError<YamlErrorKind>`); propagate with `Try!` or
   `if (X case .Err(let e)) return .Err(e);`.
 
 ## Build and Test Conventions

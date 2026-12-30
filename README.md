@@ -15,29 +15,30 @@ files without disturbing their comments or layout.
   error in a file, for editors and linters.
 - **Safe on untrusted input.** Limits on size, depth and alias expansion, in one preset.
 
-All the planned features are in. There is no tagged release yet, and a few defaults may still change
-([docs/status.md](docs/status.md)).
+Built on [FormatCore](https://github.com/mdsitton/FormatCore). See
+[docs/architecture.md](docs/architecture.md) and [docs/status.md](docs/status.md).
 
 ## Installation
 
-Clone YamlBeef next to your project, then add it to your workspace and to the project that uses it:
+Add YamlBeef to your workspace and to the project that uses it (a local `{Path = "../YamlBeef"}`
+works too):
 
 ```toml
 # BeefSpace.toml
 [Projects]
 MyApp = {Path = "."}
-YamlBeef = {Path = "../YamlBeef"}
+YamlBeef = {Git = "https://github.com/mdsitton/YamlBeef.git"}
 ```
 
 ```toml
 # BeefProj.toml
 [Dependencies]
 corlib = "*"
-YamlBeef = "*"
+YamlBeef = {Git = "https://github.com/mdsitton/YamlBeef.git"}
 ```
 
-The first build fetches [FormatCore](https://github.com/mdsitton/FormatCore), the core that YamlBeef
-shares with its sibling libraries, from GitHub. Linux x64 and Windows x64 are both tested.
+BeefBuild fetches [FormatCore](https://github.com/mdsitton/FormatCore) automatically on the first
+build. Linux x64 and Windows x64 are both tested.
 
 ## Quick start
 
@@ -165,7 +166,21 @@ anchors, aliases and collection styles. Three things to know:
 
 ## Typed reading and writing
 
-`[YamlObject]` maps a class or struct to a mapping, with code generated at compile time:
+`[YamlObject]` maps a class or struct to a mapping, with code generated at compile time. Given
+`app.yaml`:
+
+```yaml
+name: api
+log-level: warn
+db:
+  url: postgres://localhost/app
+tags: [web, eu]
+limits:
+  requests: 1000
+  burst: 50
+```
+
+declare matching Beef types and read, update and write it back:
 
 ```beef
 enum LogLevel { Debug, Info, Warn }
@@ -180,13 +195,20 @@ class Database
 [YamlObject(Naming = .SnakeCase)]
 class Config
 {
-	[YamlRequired] public String Name ~ delete _;
+	[YamlRequired]
+	public String Name ~ delete _;
+
 	public uint16 Port = 8080;                       // range-checked
-	[YamlName("log-level")] public LogLevel Level = .Info;
+
+	[YamlName("log-level")]
+	public LogLevel Level = .Info;
+
 	public Database Db ~ delete _;                   // a nested mapping
 	public List<String> Tags ~ DeleteContainerAndItems!(_);
 	public Dictionary<String, int32> Limits ~ DeleteDictionaryAndKeys!(_);
-	[YamlIgnore] public int CacheHits;
+
+	[YamlIgnore]
+	public int CacheHits;
 }
 ```
 
@@ -197,10 +219,28 @@ config.Port = 9090;
 Try!(YamlSerializer.WriteFile(config, "app.yaml"));
 ```
 
-An error names the file, the position and the path to the value:
+Written YAML (`app.yaml`):
+
+```yaml
+name: api
+port: 9090
+log-level: warn
+db:
+  url: postgres://localhost/app
+  pool_size: 4
+tags:
+- web
+- eu
+limits:
+  requests: 1000
+  burst: 50
+```
+
+An error (such as `pool_size: many` on line 5) names the file, the position and the path to the
+value:
 
 ```
-app.yaml:3:14: /db/pool_size: Expected an integer, found a string (`many`)
+app.yaml:5:14: /db/pool_size: Expected an integer, found a string (`many`)
 ```
 
 Fields can be bools, numbers, `String`, enums, `YamlTimestamp`, `YamlBinary`, other `[YamlObject]`
@@ -227,16 +267,43 @@ abstract class Shape
 }
 
 [YamlObject(Naming = .SnakeCase)]
-class Circle : Shape                                 // {kind: circle, radius: 2}
+class Circle : Shape
 {
 	public float Radius;
 }
 
 [YamlObject(TypeName = "box")]
-class Rectangle : Shape                              // {kind: box, width: 3, height: 4}
+class Rectangle : Shape
 {
 	public float width, height;
 }
+
+[YamlObject(Naming = .SnakeCase)]
+class Drawing
+{
+	public List<Shape> Shapes ~ DeleteContainerAndItems!(_);
+}
+```
+
+Input YAML (the discriminator key can appear anywhere in the mapping):
+
+```yaml
+shapes:
+- kind: circle
+  radius: 2.5
+- {width: 3, height: 4, kind: box}
+```
+
+Written YAML (`YamlSerializer.Write(drawing, output)` writes the discriminator first; with
+`Discriminator = "!"`, mappings carry local tags such as `!circle` and `!box` instead):
+
+```yaml
+shapes:
+- kind: circle
+  radius: 2.5
+- kind: box
+  width: 3.0
+  height: 4.0
 ```
 
 **Converters** handle types you cannot annotate, everywhere they are used:
@@ -439,7 +506,6 @@ bash ./test-yaml-fuzz.sh                  # damaged input
 - [docs/spec-reference.md](docs/spec-reference.md): the YAML 1.2.2 rules and edge cases
 - [docs/test-suites.md](docs/test-suites.md): the test suite and the real-world files
 - [docs/implementation-survey.md](docs/implementation-survey.md): how other implementations work
-- [docs/plan.md](docs/plan.md): the original plan and requirements
 
 ## Related libraries
 

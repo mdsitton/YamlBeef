@@ -1,8 +1,8 @@
 # YamlBeef architecture
 
 How YamlBeef works today and why. It is not a task list: open work is in [status.md](status.md), the
-phases still to come in [plan.md](plan.md), the YAML rules in [spec-reference.md](spec-reference.md), the
-suites in [test-suites.md](test-suites.md). Code conventions and Beef gotchas are in `AGENTS.md`.
+YAML rules in [spec-reference.md](spec-reference.md), the suites in [test-suites.md](test-suites.md).
+Code conventions and Beef gotchas are in `AGENTS.md`.
 
 ## 1. Overview
 
@@ -515,7 +515,7 @@ Values:
 
 - **A String field** takes the scalar's text as written (`NO`, `1.10`, `yes` stay text), except a null
   (empty, `~`, `null`), which leaves it null.
-- **Aliases are copied** (plan §9 Q6), since FormatCore's ownership has one owner per object.
+- **Aliases are copied**, since FormatCore's ownership has one owner per object.
   `YamlBind.Resolve` charges each copy's nodes to the document's alias budget (MaxAliasExpansion,
   counted per typed read) and reports an alias inside its own target as CyclicAlias.
 - **YAML 1.1 types** are the format's scalars (`IMappingFormat.FormatScalar`): a `YamlTimestamp` takes a
@@ -546,7 +546,7 @@ name, a field named like the discriminator), and polymorphism beside `Other`.
 
 ### Merge keys
 
-With `YamlReadConfig.MergeKeys` (on by default, plan §9 Q1), the builder flags a mapping whose key is
+With `YamlReadConfig.MergeKeys` (on by default), the builder flags a mapping whose key is
 a plain `<<` (untagged or `!!merge`). One length test per node keeps that check cheap. When a flagged
 mapping ends, its merge values are checked: a mapping, an alias of one, or a sequence of them, else
 InvalidValue.
