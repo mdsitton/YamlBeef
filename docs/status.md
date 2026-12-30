@@ -6,10 +6,10 @@ Last reviewed: 2026-12-26.
 
 | Check | Expected result |
 |-------|-----------------|
-| `beefbuild -test` (Debug checks) | 113/113 pass |
-| `beefbuild -test -config=TestRelease` (Release settings) | 113/113 pass |
-| `bash ./test-leaks.sh` | 113/113 under LeakSanitizer, no leaks |
-| `bash ./win-test.sh` | 113/113 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
+| `beefbuild -test` (Debug checks) | 114/114 pass |
+| `beefbuild -test -config=TestRelease` (Release settings) | 114/114 pass |
+| `bash ./test-leaks.sh` | 114/114 under LeakSanitizer, no leaks |
+| `bash ./win-test.sh` | 114/114 in Test and TestRelease (Proton-hosted Windows BeefBuild) |
 | `bash ./test-codegen.sh` (vendored from FormatCore) | 22/22 `[YamlObject]` fixtures in `tests/codegen`: 8 build, 14 stop with their message |
 | FormatCore's `tools/sync.sh <this repository> --check` | The vendored copies and AGENTS.md's shared block match FormatCore |
 | `bash ./test-yaml-suite.sh` (Debug and `BIN=./build/Release_Linux64/YamlTester/YamlTester`) | 402/402 in `events`, `stream1`, `stream16`, `document-events`, `document-stream16`, `collect`, `stream-collect`, `document-collect` (308 valid cases' events byte for byte; error cases' events balanced) and `json` (279/279 `in.json` equal); `emit` and `canonical` 308/308 (the output reads back to the same events up to styles, and the same data and JSON), `narrow` and `narrow-canonical` the same with lines folded at 8 columns (`-width 8`), `parse-out` 306/308 (4ABK's and DK95/07's suite files write `null` for an empty scalar: `tests/expected-failures.txt`), `preserve` 308/308 byte for byte; 94 error cases rejected with their golden first line (`tests/errors/`) in every mode; empty `tests/suites-skip.txt`; 15/94 error cases print other events before the error than the reference parser (informational) |
